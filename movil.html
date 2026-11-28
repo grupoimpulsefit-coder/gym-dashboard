@@ -137,6 +137,9 @@
 
   /* ── Botón de acción dentro de un módulo ── */
   .actionbar{margin:0 16px}
+  .parr{padding:11px 16px;font-size:15px;line-height:1.4}
+  .parr + .parr{border-top:.5px solid var(--sep)}
+  .cell .t.wrap{white-space:normal}
   .btn svg{width:22px;height:22px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;margin-right:8px}
 
   /* ── Hoja inferior (sheet) para capturar un envío ── */
@@ -198,9 +201,10 @@
 <script src="/util.js"></script>
 <script src="/sesion.js"></script>
 <script src="/asistente.js" defer></script>
+<script src="/sinpe_explicar.js"></script>
 <script>
 const SUPA_URL='__SUPA_URL__', SUPA_KEY='__SUPA_KEY__';
-const APP_VER='2026-10-29a';
+const APP_VER='2026-11-28a';
 const SEDES=['3 Ríos','Natación','Pinares','Sabanilla'];
 const SEDE_COLOR={'3 Ríos':'var(--teal)','Natación':'var(--blue)','Pinares':'var(--pinares)','Sabanilla':'var(--indigo)'};
 const ROLES_PERMITIDOS=['recepcion','admin_sucursal','coordinador','admin_sedes','admin_g','admin'];
@@ -219,6 +223,7 @@ const ICONS={
   arqueo:'<svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M8 13l3 3 5-6"/></svg>',
   mediciones:'<svg viewBox="0 0 24 24"><path d="M2 9h20v6H2z"/><path d="M6 9v3M10 9v4M14 9v3M18 9v4"/></svg>',
   minita:'<svg viewBox="0 0 24 24"><path d="M5 8h14l-1.2 12H6.2z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>',
+  sinpe:'<svg viewBox="0 0 24 24"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg>',
   pagos:'<svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 11l2 2 4-4"/></svg>'
 };
 const MODS=[
@@ -230,6 +235,7 @@ const MODS=[
   {id:'arqueo',label:'Arqueo',color:'#FF2D55',arqueo:true},
   {id:'mediciones',label:'Mediciones',color:'var(--purple)',med:true},
   {id:'cierres',label:'Cierres',color:'var(--indigo)'},
+  {id:'sinpe',label:'SINPE',color:'var(--blue)',admin:true},
   {id:'envios',label:'Envíos',color:'var(--teal)'},
   {id:'proyecciones',label:'Proyecciones',color:'var(--purple)',admin:true}
 ];
@@ -430,15 +436,17 @@ async function renderHub(showLoading){
   document.getElementById('nav').innerHTML=`<div class="row"><button class="back" onclick="back()"><svg viewBox="0 0 12 20"><path d="M10 2L2 10l8 8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>${esc(backLabel())}</button><span class="tt">${esc(s)}</span><button class="act" onclick="abrirCaja()">Abrir caja</button></div><div class="row"><span class="st">${esc(fechaLarga(selDate))}</span><span id="hubEstado"></span></div>`;
   const v=document.getElementById('view');
   if(showLoading) v.innerHTML='<div class="tiles"><div class="skel" style="margin:0;height:70px"></div><div class="skel" style="margin:0;height:70px"></div></div><div class="mods">'+'<div class="skel" style="margin:0;width:60px;height:60px;border-radius:14px"></div>'.repeat(4)+'</div>';
-  const [r1,r2,r3,r4]=await Promise.allSettled([loadDia(), supaFetch(`/envios_mercaderia?sede=eq.${encodeURIComponent(s)}&estado=eq.pendiente&select=id`), !puedeVerStock()?Promise.resolve([]):invCache[s]?Promise.resolve(invCache[s]):loadInventario(s),
-    esAdmin()?supaFetch(`/facturas_pendientes?sede=eq.${encodeURIComponent(s)}&estado=eq.pendiente&select=id`):Promise.resolve([])]);
+  const [r1,r2,r3,r4,r5]=await Promise.allSettled([loadDia(), supaFetch(`/envios_mercaderia?sede=eq.${encodeURIComponent(s)}&estado=eq.pendiente&select=id`), !puedeVerStock()?Promise.resolve([]):invCache[s]?Promise.resolve(invCache[s]):loadInventario(s),
+    esAdmin()?supaFetch(`/facturas_pendientes?sede=eq.${encodeURIComponent(s)}&estado=eq.pendiente&select=id`):Promise.resolve([]),
+    esAdmin()?saldoSinpe(s):Promise.resolve(null)]);
   if(r1.status==='rejected'){ v.innerHTML=`<div class="empty">No se pudo cargar: ${esc(r1.reason?.message||'error')}</div>`; return; }
   const c=ultimoTurno(s); const di=difInfo(c);
   const nEnv=r2.status==='fulfilled'?(r2.value||[]).length:0;
   const inv=r3.status==='fulfilled'?(r3.value||[]):[]; const nBajo=inv.filter(r=>Number(r.cantidad)<Number(r.cantidad_minima||0)).length;
   const pend=pendientesDe(s);
   const nFact=r4.status==='fulfilled'?(r4.value||[]).length:0;
-  const badges={caja:pend.length,inventario:nBajo,envios:nEnv,pagos:nFact};
+  const sSaldo=r5.status==='fulfilled'&&r5.value?r5.value.saldo:0;
+  const badges={caja:pend.length,inventario:nBajo,envios:nEnv,pagos:nFact,sinpe:sSaldo?1:0};
   const est=document.getElementById('hubEstado'); if(est) est.innerHTML=estadoPill(c);
   const mods=MODS.filter(modVisible).map(m=>`<button class="mod" onclick="goMod('${m.id}',()=>goHub('${esc(s)}'))"><span class="app" style="background:${m.color}">${ICONS[m.id]}${badges[m.id]?`<span class="badge">${badges[m.id]}</span>`:''}</span>${m.label}</button>`).join('');
   v.innerHTML=`
@@ -448,11 +456,12 @@ async function renderHub(showLoading){
       <div class="tile wide"><div><span class="l">Diferencia de caja</span><div class="n num" style="color:${!di?'var(--sec)':di.cls==='ok'?'var(--green)':di.cls==='bad'?'var(--red)':'var(--blue)'}">${c?fmt(Math.abs(Math.round(Number(c.diferencia)||0))):'—'}</div></div>${di?`<span class="pill ${di.cls}">${di.txt}</span>`:'<span class="pill warn">Sin turno</span>'}</div>
     </div>
     <div class="sect"><div class="hdr">Módulos de ${esc(s)}</div><div class="mods">${mods}</div></div>
-    ${pend.length||nBajo||nEnv||nFact?`<div class="sect"><div class="hdr">Revisar</div><div class="group">
+    ${pend.length||nBajo||nEnv||nFact||sSaldo?`<div class="sect"><div class="hdr">Revisar</div><div class="group">
       ${pend.map(t=>`<button class="cell" onclick="goMod('caja',()=>goHub('${esc(s)}'))"><div class="main"><span class="t">${esc(t)}</span><span class="s">Caja · turno ${c?c.turno_num:''}</span></div><svg class="chev" viewBox="0 0 8 14"><path d="M1 1l6 6-6 6"/></svg></button>`).join('')}
       ${nBajo?`<button class="cell" onclick="goMod('inventario',()=>goHub('${esc(s)}'))"><div class="main"><span class="t">${nBajo} producto(s) bajo mínimo</span><span class="s">Inventario</span></div><svg class="chev" viewBox="0 0 8 14"><path d="M1 1l6 6-6 6"/></svg></button>`:''}
       ${nEnv?`<button class="cell" onclick="goMod('envios',()=>goHub('${esc(s)}'))"><div class="main"><span class="t">${nEnv} envío(s) por aceptar</span><span class="s">Envíos de mercadería</span></div><svg class="chev" viewBox="0 0 8 14"><path d="M1 1l6 6-6 6"/></svg></button>`:''}
       ${nFact?`<button class="cell" onclick="goMod('pagos',()=>goHub('${esc(s)}'))"><div class="main"><span class="t">${nFact} factura(s) por aprobar</span><span class="s">Pagos a instructores</span></div><svg class="chev" viewBox="0 0 8 14"><path d="M1 1l6 6-6 6"/></svg></button>`:''}
+      ${sSaldo?`<button class="cell" onclick="goMod('sinpe',()=>goHub('${esc(s)}'))"><div class="main"><span class="t">SINPE: ${sSaldo>0?'excedente':'faltante'} de ${fmt(Math.abs(sSaldo))}</span><span class="s">Ver el detalle y aclarar</span></div><svg class="chev" viewBox="0 0 8 14"><path d="M1 1l6 6-6 6"/></svg></button>`:''}
     </div></div>`:`<div class="sect"><div class="ftr" style="text-align:center">Nada pendiente por revisar en ${esc(s)}.</div></div>`}`;
 }
 
@@ -473,6 +482,7 @@ async function renderMod(showLoading){
   if(curMod==='envios') return renderEnviosMod();
   if(curMod==='mediciones') return renderMedicionesMod();
   if(curMod==='proyecciones') return renderProyMod();
+  if(curMod==='sinpe') return renderSinpeMod();
 }
 
 /* ══ Mediciones: agenda del día, solo lunes a viernes ══
@@ -991,6 +1001,90 @@ async function renderCierresMod(){
       return `<button class="cell" onclick="abrirCierreHist('${esc(c.sede)}','${c.fecha}','${c.id}')"><div class="main"><span class="t">Turno ${c.turno_num} · ${c.estado}</span><span class="s num">Ventas ${fmt(c.total_ventas)} · efectivo ${fmt(c.efectivo)}${c.hora_cierre?' · '+hora(c.hora_cierre):''}</span><span class="s" style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap"><span class="pill ${di.cls}">${di.txt}</span>${sp?`<span class="pill ${sp.cls}">${sp.txt}</span>`:''}</span></div><svg class="chev" viewBox="0 0 8 14"><path d="M1 1l6 6-6 6"/></svg></button>`;}).join('')}</div></div>`).join('')
     :`<div class="empty">Sin cierres registrados en ${esc(detSede)}.</div>`;
 }
+
+/* ══ SINPE: saldo pendiente de la sede, explicado, y aclaración (solo admins) ══
+   El detalle lo arma sinpe_explicar.js con los cierres finales; la aclaración usa aclarar_sinpe()
+   (sinpe_aclaraciones.sql), igual que el botón «🔷 Saldo SINPE» de caja. Excedente y faltante que
+   asume la empresa se aclaran aquí; los que piden un Excel (reporte SINPE o Informe corregido), en Caja. */
+let sinpeAn=null;
+async function saldoSinpe(sede){
+  const r=(await supaFetch(`/cierres_caja?sede=eq.${encodeURIComponent(sede)}&sinpe_pendiente=not.is.null&order=fecha.desc,created_at.desc&limit=1&select=id,fecha,turno_num,sinpe_pendiente`))||[];
+  return { c:r[0]||null, saldo:r[0]?Math.round(Number(r[0].sinpe_pendiente)||0):0 };
+}
+async function renderSinpeMod(){
+  const sede=detSede; navMod('SINPE · '+sede);
+  const v=document.getElementById('view'); v.innerHTML='<div class="sect"><div class="skel" style="height:80px"></div><div class="skel" style="margin-top:6px"></div><div class="skel" style="margin-top:6px"></div></div>';
+  if(!esAdmin()){ v.innerHTML='<div class="empty">Solo un administrador puede ver y aclarar el saldo SINPE.</div>'; return; }
+  let sal, rows, hist=[];
+  try{ [sal,rows]=await Promise.all([saldoSinpe(sede),
+      supaFetch(`/cierres_caja?sede=eq.${encodeURIComponent(sede)}&estado=eq.final&sinpe_reporte=not.is.null&order=fecha.desc,created_at.desc&limit=60&select=id,fecha,turno_num,sinpe_pendiente,sinpe_reporte`)]); }
+  catch(e){ v.innerHTML=`<div class="empty">No se pudo cargar: ${esc(errTxt(e))}</div>`; return; }
+  try{ hist=(await supaFetch(`/sinpe_aclaraciones?sede=eq.${encodeURIComponent(sede)}&order=created_at.desc&limit=10&select=*`))||[]; }catch(_){}
+  if(view!=='mod'||curMod!=='sinpe'||detSede!==sede) return;
+  const a=SinpeExplicar.analizar(rows||[],sal.saldo); a.sede=sede; sinpeAn=a;
+  const chev='<svg class="chev" viewBox="0 0 8 14"><path d="M1 1l6 6-6 6"/></svg>';
+  const col=a.saldo>0?'var(--blue)':a.saldo<0?'var(--red)':'var(--green)';
+  const pill=a.saldo>0?'<span class="pill info">Excedente</span>':a.saldo<0?'<span class="pill bad">Faltante</span>':'<span class="pill ok">✓ En ₡0</span>';
+  const exc=a.saldo>0;
+  const item=x=>`<div class="cell"><div class="main"><span class="t wrap">${esc(x.cliente)}</span><span class="s">${esc(fechaCorta(x.fecha))}${x.cuando?' · '+esc(x.cuando):''}${x.detalle?' · «'+esc(x.detalle)+'»':''}${x.ref?' · ref …'+esc(x.ref):''}${x.tipo?' · '+esc(x.tipo):''}</span></div><span class="v strong num" style="color:${exc?'var(--blue)':'var(--red)'}">${fmt(x.monto)}</span></div>`;
+  const tipoAcl=t=>t==='faltante'?'SINPE sin contar':t==='asumido'?'lo asume la empresa':t==='factura'?'factura anulada':'excedente';
+  v.innerHTML=`
+    <div class="tiles"><div class="tile wide"><div><span class="l">Saldo SINPE pendiente</span><div class="n num" style="color:${col}">${a.saldo>0?'+':a.saldo<0?'−':''}${fmt(Math.abs(a.saldo))}</div><span class="l">${sal.c?'Último cierre: '+esc(fechaCorta(sal.c.fecha))+' · turno '+sal.c.turno_num:'Sin cierres con saldo'}</span></div>${pill}</div></div>
+    <div class="sect"><div class="hdr">Qué pasó</div><div class="group">${a.parrafos.map(p=>`<div class="parr">${esc(p)}</div>`).join('')}</div></div>
+    ${a.saldo?`<div class="actionbar" style="display:flex;flex-direction:column;gap:10px">
+      ${exc?`<button class="btn primary" onclick="sinpeAclarar('excedente')">Aclarar excedente</button>`
+           :`<button class="btn primary" onclick="sinpeAclarar('asumido')">Lo asume la empresa</button>
+             <button class="btn plain" onclick="sinpeEnCaja()">Aclarar en Caja (con Excel)</button>`}
+    </div>`:''}
+    ${a.items.length?`<div class="sect"><div class="hdr">${exc?'Transferencias sin cobro':'Cobros SINPE sin transferencia'}</div><div class="group">${a.items.map(item).join('')}</div>
+      <div class="ftr">${exc?'Entraron en el reporte SINPE y ningún cobro de WStudio ni de caja las respalda.':'Se facturaron por SINPE y la transferencia no aparece en el reporte de ese día.'}</div></div>`:''}
+    ${a.montos.length?`<div class="sect"><div class="hdr">Monto distinto a lo facturado</div><div class="group">${a.montos.map(m=>`<div class="cell"><div class="main"><span class="t wrap">${esc(m.cliente)}</span><span class="s">${esc(fechaCorta(m.fecha))} · ${m.comp?esc(m.origen):'facturado '+fmt(m.facturado)+' · recibido '+fmt(m.recibido)}</span></div><span class="v strong num">${m.dif>0?'+':'−'}${fmt(Math.abs(m.dif))}</span></div>`).join('')}</div></div>`:''}
+    ${a.pares.length?`<div class="sect"><div class="hdr">El mismo pago en días distintos</div><div class="group">${a.pares.map(p=>`<div class="cell"><div class="main"><span class="t wrap">${esc(p.trans.cliente)} ↔ ${esc(p.cobro.cliente)}</span><span class="s">Entró el ${esc(fechaCorta(p.trans.fecha))}${p.trans.cuando?' '+esc(p.trans.cuando):''} · se facturó el ${esc(fechaCorta(p.cobro.fecha))}${p.nombre?'':' · solo coincide el monto, verificar'}</span></div><span class="v num">${fmt(p.trans.monto)}</span></div>`).join('')}</div>
+      <div class="ftr">Se compensan entre sí: no hace falta aclararlos.</div></div>`:''}
+    ${a.dias.length&&a.saldo?`<div class="sect"><div class="hdr">Día por día</div><div class="group">${a.dias.map(d=>{ const p=Math.max(0,Math.abs(d.delta)-d.aclarado);
+        const pl=d.delta===0?'<span class="pill status">Cuadró</span>':p===0?'<span class="pill ok">✓ Aclarado</span>':`<span class="pill ${d.delta<0?'bad':'info'}">${d.delta<0?'Faltó':'Sobró'} ${fmt(p)}</span>`;
+        return `<button class="cell" onclick="abrirCierreHist('${esc(sede)}','${d.fecha}','${d.id}')"><div class="main"><span class="t wrap">${esc(fechaLarga(d.fecha))}</span><span class="s num">Recibido ${fmt(d.recibido)} · facturado ${fmt(d.facturado)} · saldo ${fmt(d.antes)} → ${fmt(d.despues)}</span></div>${pl}${chev}</button>`; }).join('')}</div></div>`:''}
+    ${hist.length?`<div class="sect"><div class="hdr">Aclaraciones registradas</div><div class="group">${hist.map(h=>`<div class="cell"><div class="main"><span class="t wrap">${esc(tipoAcl(h.tipo))} · ${fmt(h.monto)}</span><span class="s">${esc(h.nota||'')}</span><span class="s">${esc(h.hecho_por||'—')} · ${esc(fechaHora(h.created_at))} · saldo ${fmt(h.pendiente_antes)} → ${fmt(h.pendiente_despues)}</span></div></div>`).join('')}</div></div>`:''}`;
+}
+function sinpeAclarar(tipo){
+  const a=sinpeAn; if(!a||!a.saldo||!esAdmin()) return;
+  const max=Math.abs(a.saldo), exc=tipo==='excedente';
+  const sh=document.getElementById('sheet');
+  sh.innerHTML=`<div class="sheet-bg" onclick="cerrarSheet()"></div>
+    <div class="sheet-panel" role="dialog" aria-label="Aclarar SINPE">
+      <div class="sheet-h"><button class="act" onclick="cerrarSheet()">Cancelar</button><span class="tt">${exc?'Aclarar excedente':'Lo asume la empresa'}</span><button class="act" id="btnAclS" onclick="sinpeConfirmar('${tipo}')">Aclarar</button></div>
+      <div class="sheet-body">
+        <div class="ftr" style="padding:0 0 10px">${exc?`Excedente de ${esc(a.sede)}: ${fmt(max)}. Aclare solo lo que no se va a facturar (otra sede, devolución, error del cliente). Un pago adelantado se factura, no se aclara.`
+                                                 :`Faltante de ${esc(a.sede)}: ${fmt(max)}. Para diferencias que no se van a recuperar (p. ej. el cliente transfirió de menos).`}</div>
+        <div class="group" style="margin:0">
+          <div class="cell"><div class="main"><span class="t">Monto</span><span class="s">máximo ${fmt(max)}</span></div><input class="qty num" id="aclSMonto" type="number" inputmode="numeric" min="1" max="${max}" step="1" value="${max}" style="width:120px" oninput="sinpeResumen(${a.saldo},'${tipo}')"></div>
+          <div class="cell farea"><label for="aclSNota">Nota (obligatoria)</label><textarea id="aclSNota" rows="4" maxlength="500">${esc(a.nota)}</textarea></div>
+        </div>
+        <div class="ftr" id="aclSRes" style="padding:10px 0 0"></div>
+        <div class="ftr" style="padding:6px 0 0">La nota se llenó con el detalle de arriba: revísela y corríjala si hace falta. Queda registrada con su usuario y no se puede borrar.</div>
+        <div class="err" id="aclSErr"></div>
+      </div></div>`;
+  sh.hidden=false; document.body.style.overflow='hidden'; sinpeResumen(a.saldo,tipo);
+}
+function sinpeResumen(saldo,tipo){
+  const m=Math.round(Number(document.getElementById('aclSMonto').value)||0), max=Math.abs(saldo), ok=m>0&&m<=max;
+  document.getElementById('aclSRes').innerHTML=ok?`Aclara ${fmt(m)} → el saldo queda en <b>${fmt(tipo==='excedente'?saldo-m:saldo+m)}</b>`:`El monto debe estar entre ₡1 y ${fmt(max)}`;
+  document.getElementById('btnAclS').disabled=!ok;
+}
+async function sinpeConfirmar(tipo){
+  const a=sinpeAn; if(!a) return;
+  const m=Math.round(Number(document.getElementById('aclSMonto').value)||0), nota=(document.getElementById('aclSNota').value||'').trim();
+  const err=document.getElementById('aclSErr'); err.textContent='';
+  if(!(m>0&&m<=Math.abs(a.saldo))) return;
+  if(nota.length<8){ err.textContent='Escriba una nota que explique la aclaración (al menos 8 caracteres).'; return; }
+  if(!confirm(`¿${tipo==='excedente'?'Aclarar '+fmt(m)+' del excedente':'La empresa asume '+fmt(m)+' del faltante'} SINPE de ${a.sede}?\n\nQueda registrado con su usuario y la nota.`)) return;
+  const b=document.getElementById('btnAclS'); b.disabled=true; b.textContent='Guardando…';
+  try{
+    const r=await supaFetch('/rpc/aclarar_sinpe',{method:'POST',prefer:'return=representation',body:{p_sede:a.sede,p_tipo:tipo,p_monto:m,p_nota:nota,p_refs:[],p_archivo:null}});
+    cerrarSheet(); toast(`${a.sede}: saldo SINPE ${fmt(r.antes)} → ${fmt(r.despues)}`); renderSinpeMod();
+  }catch(e){ b.disabled=false; b.textContent='Aclarar'; err.textContent=/aclarar_sinpe|PGRST202|Could not find the function/i.test(e.message)?'Falta correr sinpe_aclaraciones.sql en Supabase.':errTxt(e); }
+}
+function sinpeEnCaja(){ handoff(detSede); location.href='/caja?from=movil&acl='+encodeURIComponent(detSede); }   // caja abre «Saldo SINPE» en esa sede
 
 // Envíos de mercadería a la sede
 async function renderEnviosMod(){

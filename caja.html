@@ -879,6 +879,9 @@ async function init(){
   document.getElementById('tabEv').hidden=!esAdmin();   // eventos: los crea un administrador
   try{ const tb=sessionStorage.getItem('cajaTab'); if(tb==='fact'||(tb==='ev'&&esAdmin())) showTab(tb); }catch(_){}
   await loadCierres();
+  // Desde la app móvil (módulo SINPE → «Aclarar en Caja»): abre «Saldo SINPE» con la sede elegida
+  try{ const acl=new URLSearchParams(location.search).get('acl');
+    if(acl&&esAdmin()&&SEDES.includes(acl)){ await abrirAclaraciones(); aclElegir(acl); } }catch(_){}
 }
 
 // ── Ciclo de turno ──
