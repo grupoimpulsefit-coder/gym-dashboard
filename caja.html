@@ -329,9 +329,9 @@ table.hist tbody tr:hover td { background:var(--fill); }
   </div>
   <div class="topbar-controls" id="topUploads">
     <label class="btn-ghost" for="fileVentas" style="cursor:pointer;">📤 Informe de Ventas</label>
-    <input type="file" id="fileVentas" accept=".xlsx,.xls" style="display:none;" onchange="if(this.files[0]) cargarInformeVentas(this.files[0])">
+    <input type="file" id="fileVentas" accept=".xlsx,.xls" style="display:none;" onchange="if(this.files[0]) cargarInformeVentas(this.files[0]); this.value='';">
     <label class="btn-ghost" for="fileSinpe" style="cursor:pointer;">🔷 Reporte SINPE</label>
-    <input type="file" id="fileSinpe" accept=".xlsx,.xls" style="display:none;" onchange="if(this.files[0]) cargarReporteSinpe(this.files[0])">
+    <input type="file" id="fileSinpe" accept=".xlsx,.xls" style="display:none;" onchange="if(this.files[0]) cargarReporteSinpe(this.files[0]); this.value='';">
     <button class="btn-ghost" id="btnAclSinpe" type="button" style="display:none;" onclick="abrirAclaraciones()" title="Aclarar el saldo SINPE pendiente de una sede (queda registrado)">🔷 Saldo SINPE</button>
     <label class="btn-ghost" id="btnSinpeHist" for="fileSinpeHist" style="cursor:pointer;display:none;" title="Carga ÚNICA de SINPE históricos (para que no se recuenten)">🗄️ SINPE históricos</label>
     <input type="file" id="fileSinpeHist" accept=".xlsx,.xls" style="display:none;" onchange="if(this.files[0]){cargarSinpeHistorico(this.files[0]);this.value='';}">
@@ -1630,6 +1630,9 @@ function cargarInformeVentas(file){
         generado:gen?gen.toISOString():null, archivo:file.name};   // el detalle se guarda con el turno: el cruce SINPE sobrevive a recargar la página
       document.getElementById('ventasHint').innerHTML=`📄 Informe del día (acumulado): Efectivo ${fmt(efectivo)} · Tarjeta ${fmt(tarjeta)} · SINPE ${fmt(sinpe)} · Transferencia ${fmt(transfer)} · <b>Total ${fmt(total)}</b> → <b>Membresías ${fmt(memb)}</b>${otrosPOS?` (sin ${fmt(otrosPOS)} de productos)`:''}. El cuadre es contra el fondo del primer turno del día.${gen?` <span style="color:var(--muted);">Generado a las ${horaHM(gen)}.</span>`:''}`;
       calc();
+      // Avisar de una vez si este Informe sirve para cerrar (y borrar el aviso del Informe anterior).
+      const sm=document.getElementById('saveMsg'), rq=informeParaCerrar(window._informeVentas, true, new Date());
+      if(sm){ sm.className='msg '+(rq?'err':'ok'); sm.textContent=rq?'⚠ '+rq.texto:'✅ Informe de Ventas cargado'+(gen?' (generado a las '+horaHM(gen)+')':'')+'. Ya puede cerrar el turno.'; }
     }catch(err){alert('Error al leer el archivo: '+err.message);}
   };
   reader.readAsArrayBuffer(file);
