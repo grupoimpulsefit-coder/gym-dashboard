@@ -362,6 +362,7 @@ table.hist tbody tr:hover td { background:var(--fill); }
       <div id="aclDesglose" style="margin-top:14px;"></div>
       <div id="aclDetalle" style="margin-top:14px;"></div>
       <div id="aclMsg" style="font-size:14px;min-height:18px;margin-top:10px;"></div>
+      <div id="aclApartados"></div>
       <div style="margin-top:16px;font-size:12px;font-weight:600;color:var(--sec);text-transform:uppercase;letter-spacing:.04em;">Aclaraciones registradas</div>
       <div id="aclHist" style="margin-top:6px;"></div>
     </div>
@@ -1677,10 +1678,37 @@ async function cargarAclaraciones(){
   try{
     const h=(await supaFetch('/sinpe_aclaraciones?order=created_at.desc&limit=30&select=*'))||[];
     document.getElementById('aclHist').innerHTML=h.length?h.map(a=>`<div style="padding:7px 2px;border-bottom:1px solid var(--hair);font-size:13px;">
-        <b>${esc(a.sede)}</b> · ${a.tipo==='faltante'?'faltante (SINPE sin contar)':a.tipo==='asumido'?'faltante que asume la empresa':a.tipo==='factura'?'faltante (factura anulada '+esc((a.referencias&&a.referencias[0]&&a.referencias[0].factura)||'')+')':'excedente'} de ${fmt(a.monto)} · saldo ${fmt(a.pendiente_antes)} → ${fmt(a.pendiente_despues)}
+        <b>${esc(a.sede)}</b> · ${a.tipo==='faltante'?'faltante (SINPE sin contar)':a.tipo==='asumido'?'faltante que asume la empresa':a.tipo==='factura'?'faltante (factura anulada '+esc((a.referencias&&a.referencias[0]&&a.referencias[0].factura)||'')+')':a.tipo==='apartado'?'excedente apartado (solo admins)':a.tipo==='devuelto'?'apartado devuelto al saldo':'excedente'} de ${fmt(a.monto)} · saldo ${fmt(a.pendiente_antes)} → ${fmt(a.pendiente_despues)}
         <div style="color:var(--muted);font-size:12px;">${esc(a.nota)}${a.tipo==='faltante'&&(a.referencias||[]).length?` · ${a.referencias.length} SINPE registrados${a.archivo?' ('+esc(a.archivo)+')':''}`:a.tipo==='factura'&&a.archivo?' · informe corregido: '+esc(a.archivo):''}<br>${esc(a.hecho_por||'—')} · ${new Date(a.created_at).toLocaleString('es-CR')} · cierre del ${esc(a.cierre_fecha||'—')}</div></div>`).join('')
       :'<div class="hint">Todavía no hay aclaraciones.</div>';
   }catch(e){ document.getElementById('aclHist').innerHTML=/sinpe_aclaraciones/.test(e.message)?'<div class="hint">Falta correr <b>sinpe_aclaraciones.sql</b> en Supabase.</div>':''; }
+  aclCargarApartados();
+}
+// ── Montos apartados (sinpe_apartados.sql): excedentes que salen del saldo de recepción y solo ven los admins ──
+async function aclCargarApartados(){
+  const box=document.getElementById('aclApartados'); if(!box) return;
+  let rows=[];
+  try{ rows=(await supaFetch('/sinpe_apartados?estado=eq.pendiente&order=created_at.desc&select=*'))||[]; }
+  catch(e){ box.innerHTML=/sinpe_apartados/.test(e.message)?'<div class="hint" style="margin-top:10px;">Falta correr <b>sinpe_apartados.sql</b> en Supabase.</div>':''; return; }
+  box.innerHTML=rows.length?`<div style="margin-top:16px;font-size:12px;font-weight:600;color:var(--sec);text-transform:uppercase;letter-spacing:.04em;">Apartados pendientes (solo administradores)</div>
+    <div class="hint" style="margin:4px 0 6px;">No suman en el saldo que ve recepción. Cuando se facture, <b>devuélvalo al saldo</b> (la factura lo baja y queda en 0); si no se va a facturar, <b>déjelo aclarado</b>.</div>
+    <div style="border:1px solid var(--border);border-radius:10px;overflow:hidden;">${rows.map(a=>`
+      <div style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-top:1px solid var(--border);flex-wrap:wrap;">
+        <div style="flex:1;min-width:220px;"><b>${esc(a.sede)} · ${fmt(a.monto)}</b><div style="font-size:12px;color:var(--muted);">${esc(a.nota)}<br>${esc(a.creado_por||'—')} · ${new Date(a.created_at).toLocaleString('es-CR')}</div></div>
+        <div style="display:flex;gap:6px;"><button class="btn-ghost" type="button" onclick="aclResolverApartado('${a.id}','devolver')">Devolver al saldo</button><button class="btn-ghost" type="button" onclick="aclResolverApartado('${a.id}','aclarar')">Dar por aclarado</button></div>
+      </div>`).join('')}</div>`:'';
+}
+async function aclResolverApartado(id,accion){
+  const msg=document.getElementById('aclMsg');
+  const nota=(prompt(accion==='devolver'?'Nota: ¿con qué factura se facturó? (vuelve al saldo de la sede)':'Nota: ¿por qué no se va a facturar?')||'').trim();
+  if(!nota) return;
+  if(nota.length<8){ msg.style.color='var(--red)'; msg.textContent='La nota debe tener al menos 8 caracteres.'; return; }
+  try{
+    const r=await supaFetch('/rpc/resolver_sinpe_apartado',{method:'POST',prefer:'return=representation',body:{p_id:id,p_accion:accion,p_nota:nota}});
+    msg.style.color='var(--green)'; msg.textContent=accion==='devolver'?`✅ ${r.sede}: ${fmt(r.monto)} vuelven al saldo (${fmt(r.antes)} → ${fmt(r.despues)}).`:`✅ ${r.sede}: apartado de ${fmt(r.monto)} aclarado.`;
+    await cargarAclaraciones();
+    if(r.sede===currentSede) loadCierres();
+  }catch(e){ msg.style.color='var(--red)'; msg.textContent='⚠ '+(/resolver_sinpe_apartado|PGRST202|Could not find the function/i.test(e.message)?'Falta correr sinpe_apartados.sql en Supabase.':mensajeError(e)); }
 }
 function aclElegir(sede){
   ACL.sede=sede; ACL.trans=[]; ACL.archivo=null; document.getElementById('aclMsg').textContent='';
@@ -1696,7 +1724,8 @@ function aclElegir(sede){
       <label style="display:block;font-size:12px;font-weight:600;color:var(--sec);text-transform:uppercase;letter-spacing:.04em;margin:10px 0 6px;">Monto a aclarar</label>
       <input type="number" id="aclMonto" min="1" max="${x.saldo}" step="1" value="${x.saldo}" style="width:180px;padding:6px 10px;border:1.5px solid var(--border);border-radius:10px;font-weight:700;">
       ${notaHtml}
-      <div style="margin-top:10px;text-align:right;"><button class="btn-primary" id="aclBtn" type="button" onclick="aclConfirmar('excedente')">Aclarar excedente</button></div></div>`;
+      <div class="hint" style="margin-top:8px;"><b>Apartar</b>: si todavía no se sabe qué es, sale del saldo que ve recepción y queda pendiente solo para administradores (en el cierre solo dice «Apartado por Administración»).</div>
+      <div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;"><button class="btn-ghost" id="aclBtnAp" type="button" onclick="aclConfirmar('apartado')">Apartar (solo admins)</button><button class="btn-primary" id="aclBtn" type="button" onclick="aclConfirmar('excedente')">Aclarar excedente</button></div></div>`;
   } else {
     d.innerHTML=`<div style="background:var(--red-tint);border-radius:10px;padding:12px;">
       <b>${esc(sede)}: faltante de ${fmt(-x.saldo)}</b><div class="hint">Se facturó más SINPE del que se contó como recibido. ¿Por qué?</div>
@@ -1894,6 +1923,20 @@ async function aclConfirmar(tipo){
   const msg=document.getElementById('aclMsg'); const nota=(document.getElementById('aclNota').value||'').trim();
   if(nota.length<8){ msg.style.color='var(--red)'; msg.textContent='Escriba una nota que explique la aclaración (al menos 8 caracteres).'; return; }
   let monto=0, refs=[];
+  if(tipo==='apartado'){
+    monto=Math.round(Number(document.getElementById('aclMonto').value)||0);
+    if(monto<=0||monto>x.saldo){ msg.style.color='var(--red)'; msg.textContent=`El monto debe estar entre 1 y ${fmt(x.saldo)}.`; return; }
+    if(!confirm(`¿Apartar ${fmt(monto)} del excedente SINPE de ${x.sede}?\n\nRecepción ve el saldo en ${fmt(x.saldo-monto)}. El monto y la nota quedan pendientes solo para administradores.`)) return;
+    const b=document.getElementById('aclBtnAp'); b.disabled=true; b.textContent='Guardando…';
+    try{
+      const r=await supaFetch('/rpc/apartar_sinpe',{method:'POST',prefer:'return=representation',body:{p_sede:x.sede,p_monto:monto,p_nota:nota}});
+      msg.style.color='var(--green)'; msg.textContent=`✅ ${x.sede}: ${fmt(r.monto)} apartados. Saldo de recepción ${fmt(r.antes)} → ${fmt(r.despues)}.`;
+      ACL.sede=null; document.getElementById('aclDetalle').innerHTML=''; document.getElementById('aclDesglose').innerHTML='';
+      await cargarAclaraciones();
+      if(x.sede===currentSede) loadCierres();
+    }catch(e){ b.disabled=false; b.textContent='Apartar (solo admins)'; msg.style.color='var(--red)'; msg.textContent='⚠ '+(/apartar_sinpe|PGRST202|Could not find the function/i.test(e.message)?'Falta correr sinpe_apartados.sql en Supabase.':mensajeError(e)); }
+    return;
+  }
   if(tipo==='excedente'){
     monto=Math.round(Number(document.getElementById('aclMonto').value)||0);
     if(monto<=0||monto>x.saldo){ msg.style.color='var(--red)'; msg.textContent=`El monto debe estar entre 1 y ${fmt(x.saldo)}.`; return; }
@@ -2152,8 +2195,8 @@ function renderSinpeResumenHist(sr){
       <div style="display:flex;justify-content:space-between;padding:6px 12px;color:var(--muted);"><span>Pendiente arrastrado</span><span>${fmt(sr.pendPrev||0)}</span></div>
       <div style="padding:9px 12px;background:${bg};color:${cl};font-weight:800;border-top:1px solid var(--border);"><div style="display:flex;justify-content:space-between;"><span>${ic} Pendiente por facturar</span><span>${fmt(pendAfter)}</span></div><div style="font-weight:600;font-size:11px;margin-top:2px;opacity:.9;">${txt}</div></div>
       ${sr.ajuste_manual?`<div style="padding:6px 12px;font-size:11px;color:var(--muted);border-top:1px solid var(--border);">✎ Pendiente puesto en 0 a mano (antes ${fmt(sr.ajuste_manual.pendiente_antes||0)})</div>`:''}
-      ${(sr.aclarado_detalle||[]).map(a=>`<div style="padding:6px 12px;font-size:11px;color:var(--green);border-top:1px solid var(--border);">✓ ${fmt(a.monto)} de la diferencia de este día aclarados (${a.tipo==='factura'?'factura anulada':a.tipo==='faltante'?'SINPE sin contar':a.tipo==='asumido'?'lo asume la empresa':'excedente'}) · ${esc(a.nota||'')} · ${esc(a.por||'')} · ${a.at?new Date(a.at).toLocaleDateString('es-CR'):''}</div>`).join('')}
-      ${(sr.aclaraciones||[]).map(a=>`<div style="padding:6px 12px;font-size:11px;color:var(--muted);border-top:1px solid var(--border);">✎ ${a.tipo==='faltante'?'Faltante':a.tipo==='factura'?'Faltante por factura anulada':a.tipo==='asumido'?'Faltante que asume la empresa':'Excedente'} aclarado: ${fmt(a.monto)} (saldo ${fmt(a.antes)} → ${fmt(a.despues)}) · ${esc(a.nota||'')} · ${esc(a.por||'')} · ${new Date(a.at).toLocaleDateString('es-CR')}</div>`).join('')}
+      ${(sr.aclarado_detalle||[]).map(a=>`<div style="padding:6px 12px;font-size:11px;color:var(--green);border-top:1px solid var(--border);">✓ ${fmt(a.monto)} de la diferencia de este día aclarados (${a.tipo==='factura'?'factura anulada':a.tipo==='faltante'?'SINPE sin contar':a.tipo==='asumido'?'lo asume la empresa':a.tipo==='apartado'?'apartado por Administración':'excedente'}) · ${esc(a.nota||'')} · ${esc(a.por||'')} · ${a.at?new Date(a.at).toLocaleDateString('es-CR'):''}</div>`).join('')}
+      ${(sr.aclaraciones||[]).map(a=>`<div style="padding:6px 12px;font-size:11px;color:var(--muted);border-top:1px solid var(--border);">✎ ${a.tipo==='faltante'?'Faltante aclarado':a.tipo==='factura'?'Faltante por factura anulada aclarado':a.tipo==='asumido'?'Faltante que asume la empresa aclarado':a.tipo==='apartado'?'Excedente apartado por Administración':a.tipo==='devuelto'?'Vuelve al saldo un apartado':'Excedente aclarado'}: ${fmt(a.monto)} (saldo ${fmt(a.antes)} → ${fmt(a.despues)}) · ${esc(a.nota||'')} · ${esc(a.por||'')} · ${new Date(a.at).toLocaleDateString('es-CR')}</div>`).join('')}
     </div>
     ${sr.cruce?htmlCruce(sr.cruce,true):'<div class="hint" style="margin-top:8px;">Este cierre no guardó el cruce por transacción (se guarda desde el 13/10/2026).</div>'}`;
 }

@@ -1020,6 +1020,7 @@ async function renderSinpeMod(){
       supaFetch(`/cierres_caja?sede=eq.${encodeURIComponent(sede)}&estado=eq.final&sinpe_reporte=not.is.null&order=fecha.desc,created_at.desc&limit=60&select=id,fecha,turno_num,sinpe_pendiente,sinpe_reporte`)]); }
   catch(e){ v.innerHTML=`<div class="empty">No se pudo cargar: ${esc(errTxt(e))}</div>`; return; }
   try{ hist=(await supaFetch(`/sinpe_aclaraciones?sede=eq.${encodeURIComponent(sede)}&order=created_at.desc&limit=10&select=*`))||[]; }catch(_){}
+  let apart=[]; try{ apart=(await supaFetch(`/sinpe_apartados?sede=eq.${encodeURIComponent(sede)}&estado=eq.pendiente&order=created_at.desc&select=*`))||[]; }catch(_){}   // sinpe_apartados.sql
   if(view!=='mod'||curMod!=='sinpe'||detSede!==sede) return;
   const a=SinpeExplicar.analizar(rows||[],sal.saldo); a.sede=sede; sinpeAn=a;
   const chev='<svg class="chev" viewBox="0 0 8 14"><path d="M1 1l6 6-6 6"/></svg>';
@@ -1027,7 +1028,7 @@ async function renderSinpeMod(){
   const pill=a.saldo>0?'<span class="pill info">Excedente</span>':a.saldo<0?'<span class="pill bad">Faltante</span>':'<span class="pill ok">✓ En ₡0</span>';
   const exc=a.saldo>0;
   const item=x=>`<div class="cell"><div class="main"><span class="t wrap">${esc(x.cliente)}</span><span class="s">${esc(fechaCorta(x.fecha))}${x.cuando?' · '+esc(x.cuando):''}${x.detalle?' · «'+esc(x.detalle)+'»':''}${x.ref?' · ref …'+esc(x.ref):''}${x.tipo?' · '+esc(x.tipo):''}</span></div><span class="v strong num" style="color:${exc?'var(--blue)':'var(--red)'}">${fmt(x.monto)}</span></div>`;
-  const tipoAcl=t=>t==='faltante'?'SINPE sin contar':t==='asumido'?'lo asume la empresa':t==='factura'?'factura anulada':'excedente';
+  const tipoAcl=t=>t==='faltante'?'SINPE sin contar':t==='asumido'?'lo asume la empresa':t==='factura'?'factura anulada':t==='apartado'?'excedente apartado':t==='devuelto'?'apartado devuelto al saldo':'excedente';
   v.innerHTML=`
     <div class="tiles"><div class="tile wide"><div><span class="l">Saldo SINPE pendiente</span><div class="n num" style="color:${col}">${a.saldo>0?'+':a.saldo<0?'−':''}${fmt(Math.abs(a.saldo))}</div><span class="l">${sal.c?'Último cierre: '+esc(fechaCorta(sal.c.fecha))+' · turno '+sal.c.turno_num:'Sin cierres con saldo'}</span></div>${pill}</div></div>
     <div class="sect"><div class="hdr">Qué pasó</div><div class="group">${a.parrafos.map(p=>`<div class="parr">${esc(p)}</div>`).join('')}</div></div>
@@ -1044,6 +1045,8 @@ async function renderSinpeMod(){
     ${a.dias.length&&a.saldo?`<div class="sect"><div class="hdr">Día por día</div><div class="group">${a.dias.map(d=>{ const p=Math.max(0,Math.abs(d.delta)-d.aclarado);
         const pl=d.delta===0?'<span class="pill status">Cuadró</span>':p===0?'<span class="pill ok">✓ Aclarado</span>':`<span class="pill ${d.delta<0?'bad':'info'}">${d.delta<0?'Faltó':'Sobró'} ${fmt(p)}</span>`;
         return `<button class="cell" onclick="abrirCierreHist('${esc(sede)}','${d.fecha}','${d.id}')"><div class="main"><span class="t wrap">${esc(fechaLarga(d.fecha))}</span><span class="s num">Recibido ${fmt(d.recibido)} · facturado ${fmt(d.facturado)} · saldo ${fmt(d.antes)} → ${fmt(d.despues)}</span></div>${pl}${chev}</button>`; }).join('')}</div></div>`:''}
+    ${apart.length?`<div class="sect"><div class="hdr">Apartados pendientes (solo administradores)</div><div class="group">${apart.map(x=>`<div class="cell"><div class="main"><span class="t wrap">${fmt(x.monto)}</span><span class="s">${esc(x.nota)}</span><span class="s">${esc(x.creado_por||'—')} · ${esc(fechaHora(x.created_at))}</span></div></div>`).join('')}</div>
+      <div class="ftr">No suman en el saldo de recepción. Se devuelven al saldo o se dan por aclarados desde Caja (🔷 Saldo SINPE).</div></div>`:''}
     ${hist.length?`<div class="sect"><div class="hdr">Aclaraciones registradas</div><div class="group">${hist.map(h=>`<div class="cell"><div class="main"><span class="t wrap">${esc(tipoAcl(h.tipo))} · ${fmt(h.monto)}</span><span class="s">${esc(h.nota||'')}</span><span class="s">${esc(h.hecho_por||'—')} · ${esc(fechaHora(h.created_at))} · saldo ${fmt(h.pendiente_antes)} → ${fmt(h.pendiente_despues)}</span></div></div>`).join('')}</div></div>`:''}`;
 }
 function sinpeAclarar(tipo){
