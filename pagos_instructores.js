@@ -896,8 +896,10 @@ function piRenderPagos() {
       </table>
     </div></div>
     <div class="form-actions" style="padding:0 var(--gut) 24px;">
-      <div class="hint" style="margin-right:auto;">Se descarga un Excel por sede, con lo que pide el protocolo de pagos: emisor, n.º de factura, nombre a quien se transfiere, cuenta o SINPE, detalle y monto.</div>
-      <button class="btn-primary" onclick="piExcel()">⬇️ Excel de pagos (uno por sede)</button>
+      <div class="hint" style="margin-right:auto;">Descargue el Excel de cada sede por separado, con lo que pide el protocolo de pagos: emisor, n.º de factura, nombre a quien se transfiere, cuenta o SINPE, detalle y monto.</div>
+      ${(esAdmin() ? SEDES : (currentSedes.length ? currentSedes : [currentSede])).map(s =>
+        `<button class="btn-primary" onclick="piExcel('${esc(s)}')">⬇️ Excel ${esc(s)}</button>`).join('')}
+      <button class="btn-edit" onclick="piExcel()">⬇️ Todas las sedes</button>
     </div>`;
 }
 
@@ -953,14 +955,16 @@ function piCopiarClave(btn) {
   try { navigator.clipboard.writeText(c).then(listo, manual); } catch (_) { manual(); }
 }
 
-async function piExcel() {
-  const sedes = esAdmin() ? SEDES : (currentSedes.length ? currentSedes : [currentSede]);
+async function piExcel(soloSede) {
+  const todas = esAdmin() ? SEDES : (currentSedes.length ? currentSedes : [currentSede]);
+  // Con soloSede se baja un único archivo (en el celular bajar todos juntos se traba)
+  const sedes = soloSede ? todas.filter(s => s === soloSede) : todas;
   const lun = piYMD(piSemana), dom = piYMD(piSumarDias(piSemana, 6));
   let rows;
   try { rows = (await piTraerPagos(sedes, lun, dom)).filter(g => piDiaDe(g) === piDia); }
   catch (e) { alert('No se pudieron traer los pagos: ' + e.message); return; }
   const etiqueta = piEtiquetaDia(piDia);
-  if (!rows.length) { alert(`No hay pagos para ${etiqueta}.`); return; }
+  if (!rows.length) { alert(`No hay pagos${soloSede ? ' de ' + soloSede : ''} para ${etiqueta}.`); return; }
   const caja = piDia === 'caja';
   const fechaArchivo = caja ? piYMD(piSumarDias(piSemana, 5)) : piYMD(piSumarDias(piSemana, piDia === 'vie' ? 4 : 2));
   const diaArchivo = caja ? 'caja' : piDia === 'vie' ? 'viernes' : 'miercoles';
