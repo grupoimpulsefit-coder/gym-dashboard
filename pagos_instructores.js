@@ -17,6 +17,8 @@ let piTarifas = [];        // tarifas activas
 let piTarifasTodas = [];   // incluye desactivadas (configuración)
 let piHoraTarifas = [];      // tarifas por hora (planilla por horas)
 let piHoraTarifasTodas = [];
+let piHoraAsignadas = [];   // tarifa por hora de cada persona en cada sede (instructor_horas_tarifa)
+const piTarifaHoraDe = (instId, sede) => piHoraAsignadas.find(a => a.instructor_id === instId && a.sede === sede)?.tarifa_id || '';
 const PI_VISTAS = ['xml', 'recibos', 'aprobar', 'horas', 'pagos', 'config'];
 let piFiscal = {};         // sede → { razon_social, cedula_juridica }
 let piF = null;            // factura en carga
@@ -76,6 +78,7 @@ async function piCargarCatalogos() {
   piTarifas = piTarifasTodas.filter(t => t.activo);
   try { piHoraTarifasTodas = (await supaFetch('/hora_tarifas?order=tipo.asc&select=*')) || []; } catch (_) { piHoraTarifasTodas = []; }
   piHoraTarifas = piHoraTarifasTodas.filter(t => t.activo);
+  try { piHoraAsignadas = (await supaFetch('/instructor_horas_tarifa?select=instructor_id,sede,tarifa_id')) || []; } catch (_) { piHoraAsignadas = []; }
   try {
     const f = (await supaFetch('/sedes_fiscal?select=*')) || [];
     piFiscal = Object.fromEntries(f.map(x => [x.sede, x]));
@@ -1061,16 +1064,16 @@ function piRenderConfig(aviso) {
     </div>
     ${phConfigHtml()}
     <div class="form-card">
-      <div class="section-title" style="margin-bottom:4px;">Instructores: cédula y pago por horas</div>
-      <div class="hint" style="margin-bottom:12px;">Con la cédula se reconoce al instructor en el XML. Si cobra por horas (no factura), elija su tarifa y su sede: aparecerá solo en la planilla semanal de esa sede.</div>
+      <div class="section-title" style="margin-bottom:4px;">Instructores: cédula y tarifa por hora en cada sede</div>
+      <div class="hint" style="margin-bottom:12px;">Con la cédula se reconoce al instructor en el XML. Si cobra por horas (no factura), elija su tarifa en cada sede donde trabaja:
+        aparece sola en la planilla semanal de esa sede y nadie la puede cambiar ahí. Deje «—» en las sedes donde no trabaja por horas.</div>
       <div class="g-wrap" style="margin:0;"><table class="g-table">
-        <thead><tr><th>Instructor</th><th>Cédula</th><th>Cobra por horas</th><th>Sede</th><th></th></tr></thead>
+        <thead><tr><th>Instructor</th><th>Cédula</th>${SEDES.map(s => `<th>${esc(s)}</th>`).join('')}<th></th></tr></thead>
         <tbody>${instructores.map((ins, i) => `<tr><td>${esc(ins.nombre)}</td>
           <td><input id="piIC${i}" value="${esc(ins.cedula || '')}" inputmode="numeric" aria-label="Cédula de ${esc(ins.nombre)}" style="width:150px;text-align:left;"></td>
-          <td><select id="piIHT${i}" class="ui" aria-label="Tarifa por hora de ${esc(ins.nombre)}"><option value="">No (factura)</option>${piHoraTarifas.map(t => `<option value="${t.id}"${t.id === ins.hora_tarifa_id ? ' selected' : ''}>${esc(t.tipo)}</option>`).join('')}</select></td>
-          <td><select id="piIHS${i}" class="ui" aria-label="Sede de ${esc(ins.nombre)}"><option value="">—</option>${SEDES.map(s => `<option${s === ins.hora_sede ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></td>
+          ${SEDES.map((s, j) => { const sel = piTarifaHoraDe(ins.id, s); return `<td><select id="piIHT${i}_${j}" class="ui" aria-label="Tarifa por hora de ${esc(ins.nombre)} en ${esc(s)}"><option value="">—</option>${piHoraTarifas.concat(piHoraTarifasTodas.filter(t => !t.activo && t.id === sel)).map(t => `<option value="${t.id}"${t.id === sel ? ' selected' : ''}>${esc(t.tipo)} · ${fmtCRC(t.monto)}</option>`).join('')}</select></td>`; }).join('')}
           <td class="num"><button class="btn-edit" onclick="piGuardarCedula('${ins.id}', ${i})">💾 Guardar</button></td></tr>`).join('')
-          || '<tr><td colspan="5" class="g-empty">No hay instructores en el directorio.</td></tr>'}
+          || `<tr><td colspan="${SEDES.length + 3}" class="g-empty">No hay instructores en el directorio.</td></tr>`}
         </tbody></table></div>
     </div>
     <div class="section"><div class="hint">Cortes de pago (fijos): miércoles y viernes a las 12 mediodía, hora de Costa Rica. Sábado y domingo se pagan de caja.</div></div>`;
@@ -1136,11 +1139,16 @@ async function piAgregarTarifa() {
 
 async function piGuardarCedula(id, i) {
   const cedula = piDig(document.getElementById('piIC' + i).value) || null;
-  const hora_tarifa_id = document.getElementById('piIHT' + i).value || null;
-  const hora_sede = hora_tarifa_id ? (document.getElementById('piIHS' + i).value || null) : null;
-  if (hora_tarifa_id && !hora_sede) { piRenderConfig({ tipo: 'err', texto: 'Elija la sede donde trabaja por horas.' }); return; }
+  const poner = [], quitar = [];
+  SEDES.forEach((s, j) => {
+    const t = document.getElementById(`piIHT${i}_${j}`).value;
+    if (t) { if (t !== piTarifaHoraDe(id, s)) poner.push({ instructor_id: id, sede: s, tarifa_id: t, updated_at: new Date().toISOString(), updated_by: currentEmail || null }); }
+    else if (piTarifaHoraDe(id, s)) quitar.push(s);
+  });
   try {
-    await supaFetch(`/instructores?id=eq.${encodeURIComponent(id)}`, { method: 'PATCH', body: { cedula, hora_tarifa_id, hora_sede } });
-    await cargarInstructores(); piRenderConfig({ tipo: 'ok', texto: '✅ Datos del instructor guardados.' });
+    await supaFetch(`/instructores?id=eq.${encodeURIComponent(id)}`, { method: 'PATCH', body: { cedula } });
+    if (poner.length) await supaFetch('/instructor_horas_tarifa?on_conflict=instructor_id,sede', { method: 'POST', body: poner, prefer: 'resolution=merge-duplicates,return=minimal' });
+    if (quitar.length) await supaFetch(`/instructor_horas_tarifa?instructor_id=eq.${encodeURIComponent(id)}&sede=in.(${quitar.map(s => encodeURIComponent('"' + s + '"')).join(',')})`, { method: 'DELETE' });
+    await cargarInstructores(); await piCargarCatalogos(); piRenderConfig({ tipo: 'ok', texto: '✅ Datos del instructor guardados.' });
   } catch (e) { piRenderConfig({ tipo: 'err', texto: /duplicate|unique/i.test(e.message) ? 'Otro instructor ya tiene esa cédula.' : 'No se pudo guardar: ' + e.message }); }
 }
