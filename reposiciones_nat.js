@@ -37,8 +37,13 @@
   // ¿La venta es una mensualidad de natación? (Ventas por Producto)
   function esPagoPlanNatacion(producto) {
     const p = fold(producto);
-    return /nataci|aquafit|aquaterap|estimulaci/.test(p) && !/reposici|matricul|suelta|sesion/.test(p);
+    if (/reposici|matricul|suelta|sesion/.test(p)) return false;
+    return /nataci|aquafit|aquaterap|estimulaci|\bnat\b/.test(p)
+      || (/lealtad/.test(p) && /adult|nin/.test(p));   // Plan Lealtad de natación (no el de GYM)
   }
+
+  // Meses que cubre el pago: trimestral 3, bimestral 2, el resto 1
+  const mesesPlan = producto => /trimest/.test(fold(producto)) ? 3 : /bimest/.test(fold(producto)) ? 2 : 1;
 
   /* Vencimientos a partir de Ventas por Producto, sin depender del informe de usuarios.
      usuarios (opcional): informe de usuarios, da el vencimiento de partida.
@@ -65,7 +70,9 @@
         const exp = expiraIso(u.Expira);
         const limite = exp ? iso(new Date(deIso(exp).getTime() - 10 * 86400000)) : null;
         if (exp && p.fecha < limite) return;                // ya incluido en el vencimiento del informe
-        u.Expira = sumarMes(exp && exp > p.fecha ? exp : p.fecha);
+        let nueva = exp && exp > p.fecha ? exp : p.fecha;
+        for (let i = mesesPlan(p.producto); i > 0; i--) nueva = sumarMes(nueva);
+        u.Expira = nueva;
         u.Activo = 'Sí';
         u.ÚltimoProducto = p.producto.replace(/\(Promo:[^)]*\)/i, '').replace(/\s+/g, ' ').trim();
         u.UltimoPago = p.fecha;
@@ -167,7 +174,7 @@
     return null;
   }
 
-  const api = { CONFIG, DIAS, fold, expiraIso, sumarMes, esPagoPlanNatacion, aplicarVentas, diasAReponer, crearBuscador, calcular, validarFechaReposicion,
+  const api = { CONFIG, DIAS, fold, expiraIso, sumarMes, esPagoPlanNatacion, mesesPlan, aplicarVentas, diasAReponer, crearBuscador, calcular, validarFechaReposicion,
                 estadoClienteEn, requiereReconfirmar };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RepoNat = api;

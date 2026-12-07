@@ -86,3 +86,17 @@ test('ventas por producto: cada mensualidad extiende un mes', () => {
   const { filas } = R.calcular(ses, u);
   assert.deepStrictEqual(filas.map(f => f.cliente).sort(), ['Luis Soto', 'Nuevo Cliente']);
 });
+
+test('Plan Lealtad de natación y trimestral cuentan como pago', () => {
+  assert.ok(R.esPagoPlanNatacion('PLAN LEALTAD 2/2027 ADULTO M '));
+  assert.ok(R.esPagoPlanNatacion('Plan Lealtad 1 / 2027 ADULTOS '));
+  assert.ok(R.esPagoPlanNatacion('PLAN LEALTAD 2/ 2027 NIÑOS '));
+  assert.ok(R.esPagoPlanNatacion('P Trimestre R Nat 2 x semana'));
+  assert.ok(!R.esPagoPlanNatacion('Plan Lealtad 2027 GYM '));
+  assert.ok(!R.esPagoPlanNatacion('PLAN LEALTAD 2026 '));
+  const u = R.aplicarVentas([], [
+    { Cliente: 'Daniel Badilla Jara', FechaStr: '04/12/2026  11:12:34 AM', Producto: 'PLAN LEALTAD 2/2027 ADULTO M ' },
+    { Cliente: 'Bryan Machado', FechaStr: '03/12/2026  10:00:00 AM', Producto: 'P Trimestre R Nat 2 x semana' }]);
+  assert.strictEqual(u.find(x => x.Nombre === 'Daniel Badilla Jara').Expira, '2027-01-04');
+  assert.strictEqual(u.find(x => x.Nombre === 'Bryan Machado').Expira, '2027-03-03');
+});
