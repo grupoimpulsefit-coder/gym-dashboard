@@ -22,7 +22,8 @@ const PH_DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const phPago = lunes => piSumarDias(lunes, 4);    // viernes de la misma semana trabajada
 const phNum = v => { const n = Number(String(v ?? '').replace(',', '.')); return isFinite(n) && n > 0 ? n : 0; };
 const phHoras = f => f.dias.reduce((s, h) => s + phNum(h), 0);
-const phTarifaDe = f => f.estado === 'aprobada' ? Number(f.tarifa) || 0 : Number(piHoraTarifas.find(t => t.id === f.tarifa_id)?.monto) || 0;
+const phTarifaObj = id => piHoraTarifasTodas.find(t => t.id === id) || null;
+const phTarifaDe = f => f.estado === 'aprobada' ? Number(f.tarifa) || 0 : Number(phTarifaObj(f.tarifa_id)?.monto) || 0;
 const phTotal = f => Math.max(0, phHoras(f) * phTarifaDe(f) - (Number(f.deduccion) || 0));
 const phInst = id => instructores.find(i => i.id === id) || null;
 const phRango = l => { const d = piSumarDias(l, 6); return `${l.getDate()}${l.getMonth() !== d.getMonth() ? ' de ' + l.toLocaleDateString('es-CR', { month: 'long' }) : ''} al ${d.getDate()} de ${d.toLocaleDateString('es-CR', { month: 'long' })}`; };
@@ -38,7 +39,8 @@ async function phCargar() {
     if (!piHoraTarifas.length) await piCargarCatalogos();
     const rows = (await supaFetch(`/horas_semana?sede=eq.${encodeURIComponent(currentSede)}&semana=eq.${piYMD(phSemana)}&select=*`)) || [];
     phCargadas = rows.map(r => r.id);
-    phFilas = rows.map(r => ({ ...r, dias: Array.isArray(r.dias) ? r.dias.map(Number) : [0, 0, 0, 0, 0, 0, 0], clave0: r.instructor_id + '|' + r.tarifa_id }));
+    phFilas = rows.map(r => ({ ...r, dias: Array.isArray(r.dias) ? r.dias.map(Number) : [0, 0, 0, 0, 0, 0, 0], clave0: r.instructor_id + '|' + r.tarifa_id,
+      tarifa_id: r.estado === 'aprobada' ? r.tarifa_id : piTarifaHoraDe(r.instructor_id, currentSede) }));
     try {
       phPlantilla = ((await supaFetch(`/plantillas_pago?sede=eq.${encodeURIComponent(currentSede)}&tipo=eq.horas&select=*`)) || [])
         .map(p => ({ ...p, dias: Array.isArray(p.dias) ? p.dias.map(Number) : [0, 0, 0, 0, 0, 0, 0] }));
@@ -46,13 +48,13 @@ async function phCargar() {
     // Semana nueva (nada guardado): se llena sola con la plantilla de la sede
     phDesdePlantilla = false;
     if (!rows.length && phPlantilla.length) {
-      phPlantilla.forEach(p => { if (phInst(p.instructor_id)) phFilas.push({ ...phFilaNueva(p.instructor_id, p.tarifa_id), dias: [...p.dias] }); });
+      phPlantilla.forEach(p => { if (phInst(p.instructor_id) && !phFilas.some(f => f.instructor_id === p.instructor_id)) phFilas.push({ ...phFilaNueva(p.instructor_id), dias: [...p.dias] }); });
       phDesdePlantilla = true;
     }
     // Las personas que cobran por horas en esta sede aparecen solas, en blanco
     if (!phFilas.some(f => f.estado === 'aprobada')) {
-      instructores.filter(i => i.hora_sede === currentSede && i.hora_tarifa_id && !phFilas.some(f => f.instructor_id === i.id))
-        .forEach(i => phFilas.push(phFilaNueva(i.id, i.hora_tarifa_id)));
+      instructores.filter(i => piTarifaHoraDe(i.id, currentSede) && !phFilas.some(f => f.instructor_id === i.id))
+        .forEach(i => phFilas.push(phFilaNueva(i.id)));
     }
     phFilas.sort((a, b) => (phInst(a.instructor_id)?.nombre || '').localeCompare(phInst(b.instructor_id)?.nombre || '', 'es'));
     if (esAdmin()) phEnviadas = (await supaFetch('/horas_semana?estado=eq.enviada&select=sede,semana')) || [];
@@ -63,8 +65,9 @@ async function phCargar() {
       + (/horas_semana|hora_tarifas|relation|schema/i.test(e.message) ? '<br>¿Ya se corrió horas_instructores.sql en Supabase?' : '') + '</div>';
   }
 }
-function phFilaNueva(instructorId, tarifaId) {
-  return { instructor_id: instructorId, tarifa_id: tarifaId || piHoraTarifas[0]?.id || '', dias: [0, 0, 0, 0, 0, 0, 0], deduccion: 0, nota: '', estado: 'nuevo' };
+// La tarifa no se elige aquí: es la asignada a la persona en esta sede (⚙️ Configuración)
+function phFilaNueva(instructorId) {
+  return { instructor_id: instructorId, tarifa_id: piTarifaHoraDe(instructorId, currentSede), dias: [0, 0, 0, 0, 0, 0, 0], deduccion: 0, nota: '', estado: 'nuevo' };
 }
 
 async function phContar() {
@@ -95,7 +98,6 @@ function phRender() {
   const hayAprobadas = phFilas.some(f => f.estado === 'aprobada');
   const aviso = phAviso; phAviso = null;
   const fechas = PH_DIAS.map((d, i) => `${d} ${piSumarDias(phSemana, i).getDate()}`);
-  const opcTarifa = sel => piHoraTarifas.map(t => `<option value="${t.id}"${t.id === sel ? ' selected' : ''}>${esc(t.tipo)} (${fmtCRC(t.monto)}/h)</option>`).join('');
   // Semanas enviadas por las sedes (admin)
   const grupos = {};
   phEnviadas.forEach(x => { const k = x.sede + '|' + x.semana; grupos[k] = (grupos[k] || 0) + 1; });
@@ -112,7 +114,8 @@ function phRender() {
     return `<tr${ro ? ' style="background:var(--fill);"' : ''}>
       <td class="ph-nombre"><b>${esc(ins?.nombre || '—')}</b>${ro ? ' <span class="pill ok">Aprobada</span>' : ''}
         <div style="margin-top:4px;">${ro ? `<span class="hint">${esc(f.tipo)} · ${fmtCRC(f.tarifa)}/h</span>`
-          : `<select class="ui ph-tarifa" aria-label="Tarifa de ${esc(ins?.nombre || '')}" onchange="phCambiar(${i},'tarifa_id',this.value)">${opcTarifa(f.tarifa_id)}</select>`}</div></td>
+          : phTarifaObj(f.tarifa_id) ? `<span class="hint">${esc(phTarifaObj(f.tarifa_id).tipo)} · ${fmtCRC(phTarifaObj(f.tarifa_id).monto)}/h</span>`
+          : `<span class="hint" style="color:var(--red);"><b>Sin tarifa en ${esc(currentSede)}.</b> ${adm ? 'Asígnela en ⚙️ Configuración.' : 'Pídale a un admin que la asigne.'}</span>`}</div></td>
       ${f.dias.map((h, d) => `<td class="num"><input class="ph-dia" inputmode="decimal" aria-label="${fechas[d]}" value="${phNum(h) || ''}" placeholder="0" ${dis} oninput="phDia(${i},${d},this.value)"></td>`).join('')}
       <td class="num"><b id="phH${i}">${phHoras(f)}</b></td>
       ${adm ? `<td class="num"><input class="ph-dia" style="width:70px;" inputmode="numeric" aria-label="Rebajo" value="${Number(f.deduccion) || ''}" placeholder="0" ${dis} oninput="phCambiar(${i},'deduccion',this.value)"></td>` : ''}
@@ -192,7 +195,7 @@ function phQuitar(i) {
 function phAgregar() {
   const id = document.getElementById('phAgregarSel').value;
   if (!id) return;
-  phFilas.push(phFilaNueva(id, phInst(id)?.hora_tarifa_id));
+  phFilas.push(phFilaNueva(id));
   phCambios = true; phRender();
 }
 // Después de crear una persona con «＋ Persona nueva» (modal de gastos.html)
@@ -216,14 +219,14 @@ function phIr(sede, semana) {
 
 // ── Plantilla de horas (las horas fijas de cada persona por día) ──
 function phLlenarPlantilla() {
-  const pisa = phPlantilla.some(p => phFilas.some(f => f.estado !== 'aprobada' && f.instructor_id === p.instructor_id && f.tarifa_id === p.tarifa_id && phHoras(f) > 0));
+  const pisa = phPlantilla.some(p => phFilas.some(f => f.estado !== 'aprobada' && f.instructor_id === p.instructor_id && phHoras(f) > 0));
   if (pisa && !confirm('Algunas personas ya tienen horas anotadas esta semana. ¿Reemplazarlas por las de la plantilla?')) return;
   phPlantilla.forEach(p => {
     if (!phInst(p.instructor_id)) return;
-    const f = phFilas.find(x => x.estado !== 'aprobada' && x.instructor_id === p.instructor_id && x.tarifa_id === p.tarifa_id);
+    const f = phFilas.find(x => x.estado !== 'aprobada' && x.instructor_id === p.instructor_id);
     if (f) f.dias = [...p.dias];
-    else if (!phFilas.some(x => x.estado === 'aprobada' && x.instructor_id === p.instructor_id && x.tarifa_id === p.tarifa_id))
-      phFilas.push({ ...phFilaNueva(p.instructor_id, p.tarifa_id), dias: [...p.dias] });
+    else if (!phFilas.some(x => x.estado === 'aprobada' && x.instructor_id === p.instructor_id))
+      phFilas.push({ ...phFilaNueva(p.instructor_id), dias: [...p.dias] });
   });
   phCambios = true; phRender();
   const m = document.getElementById('phMsg'); if (m) { m.className = 'form-msg'; m.textContent = 'Llenada con la plantilla: revise y guarde.'; }
@@ -246,8 +249,9 @@ async function phGuardar(estado, silencioso) {
   const msg = document.getElementById('phMsg');
   const editables = phFilas.filter(f => f.estado !== 'aprobada');
   const claves = editables.map(f => f.instructor_id + '|' + f.tarifa_id);
-  if (editables.some(f => !f.tarifa_id)) { msg.className = 'form-msg err'; msg.textContent = 'Elija la tarifa de cada persona.'; return false; }
-  if (new Set(claves).size !== claves.length) { msg.className = 'form-msg err'; msg.textContent = 'Hay una persona repetida con la misma tarifa: deje una sola fila.'; return false; }
+  const sinTarifa = editables.filter(f => !f.tarifa_id && phHoras(f) > 0);
+  if (sinTarifa.length) { msg.className = 'form-msg err'; msg.textContent = `Falta la tarifa por hora de ${sinTarifa.map(f => phInst(f.instructor_id)?.nombre || '—').join(', ')} en ${currentSede}. ${esAdmin() ? 'Asígnela en ⚙️ Configuración.' : 'Pídale a un admin que la asigne.'}`; return false; }
+  if (new Set(claves).size !== claves.length) { msg.className = 'form-msg err'; msg.textContent = 'Hay una persona repetida: deje una sola fila.'; return false; }
   if (editables.some(f => f.dias.some(h => phNum(h) > 24))) { msg.className = 'form-msg err'; msg.textContent = 'Un día no puede tener más de 24 horas.'; return false; }
   const conHoras = editables.filter(f => phHoras(f) > 0);
   if (estado === 'enviada' && !conHoras.length) { msg.className = 'form-msg err'; msg.textContent = 'Anote las horas antes de enviar.'; return false; }
