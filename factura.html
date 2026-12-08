@@ -117,7 +117,7 @@ function render(aviso) {
   }
 
   const x = F.x;
-  const opcionesTipo = sel => '<option value="">— Tipo de clase —</option>' + tipos.map(t => `<option${t === sel ? ' selected' : ''}>${esc(t)}</option>`).join('');
+  const opcionesTipo = sel => '<option value="">— Tipo de clase —</option>' + tipos.map(t => `<option value="${esc(t)}"${t === sel ? ' selected' : ''}>${esc(t)}</option>`).join('');
   app.innerHTML = `
     <div class="section"><div class="section-title">Revise y envíe</div></div>
     ${avisoHtml}
