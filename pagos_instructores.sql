@@ -278,7 +278,8 @@ language plpgsql security definer set search_path = public as $$
 declare
   x xml; raiz text; clave text; consecutivo text; emisor_ced text; receptor_ced text;
   v_sede text; v_total numeric; v_moneda text; clases_ok jsonb := '[]'::jsonb; c jsonb;
-  v_tipo text; v_cant int; v_fecha date; nuevo facturas_pendientes;
+  v_tipo text; v_cant numeric; v_fecha date; nuevo facturas_pendientes;
+  hoy date := (now() at time zone 'America/Costa_Rica')::date;
 begin
   if p_xml is null or length(p_xml) > 300000 then raise exception 'El archivo no parece el XML de una factura.'; end if;
   -- Freno contra envíos masivos
@@ -321,17 +322,25 @@ begin
   if jsonb_typeof(p_clases) <> 'array' or jsonb_array_length(p_clases) not between 1 and 20 then
     raise exception 'Indique las clases que cubre la factura.';
   end if;
+  -- Se aceptan clases de hasta 120 días atrás y hasta 31 días adelante (facturas de clases por dar)
   for c in select * from jsonb_array_elements(p_clases) loop
-    select t.tipo into v_tipo from clase_tarifas t where t.activo and lower(t.tipo) = lower(c ->> 'tipo');
-    begin
-      v_cant := (c ->> 'cantidad')::int;
-      v_fecha := (c ->> 'fecha')::date;
-    exception when others then v_cant := null; end;
-    if v_tipo is null or v_cant is null or v_cant not between 1 and 30
-       or v_fecha is null or v_fecha not between current_date - 120 and current_date + 1 then
-      raise exception 'Revise las clases: fecha, tipo y cantidad.';
+    v_tipo := null; v_cant := null; v_fecha := null;
+    select t.tipo into v_tipo from clase_tarifas t where t.activo
+       and lower(regexp_replace(btrim(t.tipo), '\s+', ' ', 'g')) = lower(regexp_replace(btrim(c ->> 'tipo'), '\s+', ' ', 'g'));
+    begin v_fecha := (c ->> 'fecha')::date; exception when others then v_fecha := null; end;
+    begin v_cant := (c ->> 'cantidad')::numeric; exception when others then v_cant := null; end;
+    if v_fecha is null then raise exception 'Revise las clases: falta la fecha de una clase.'; end if;
+    if v_fecha < hoy - 120 then
+      raise exception 'Revise las clases: la fecha % tiene más de 120 días. Hable con administración.', to_char(v_fecha, 'DD/MM/YYYY');
     end if;
-    clases_ok := clases_ok || jsonb_build_object('fecha', v_fecha, 'tipo', v_tipo, 'cantidad', v_cant);
+    if v_fecha > hoy + 31 then
+      raise exception 'Revise las clases: la fecha % es más de un mes adelante.', to_char(v_fecha, 'DD/MM/YYYY');
+    end if;
+    if v_tipo is null then raise exception 'Revise las clases: el tipo «%» no existe. Elíjalo de la lista.', coalesce(c ->> 'tipo', ''); end if;
+    if v_cant is null or v_cant <> trunc(v_cant) or v_cant not between 1 and 30 then
+      raise exception 'Revise las clases: la cantidad debe ser un número entero entre 1 y 30.';
+    end if;
+    clases_ok := clases_ok || jsonb_build_object('fecha', v_fecha, 'tipo', v_tipo, 'cantidad', v_cant::int);
   end loop;
   if p_pago_forma is not null and p_pago_forma not in ('sinpe','bac','otro_banco') then p_pago_forma := null; end if;
 
