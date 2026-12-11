@@ -1,13 +1,15 @@
 // Service worker mínimo para la app móvil (/movil).
 // Cachea SOLO la carcasa (página, manifest, iconos). Nunca cachea Supabase ni otras páginas.
-const VERSION = 'impulse-movil-2026-11-01a';
+const VERSION = 'impulse-movil-2026-12-11a';
+// Caché aparte (no se borra al cambiar VERSION): guarda la solicitud de anulación que se tocó en una notificación
+const PENDIENTE = 'impulse-pendiente';
 const SHELL = ['/movil', '/manifest.json', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png', '/icons/favicon-64.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== PENDIENTE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
@@ -37,12 +39,17 @@ self.addEventListener('notificationclick', (e) => {
   const url = new URL((e.notification.data && e.notification.data.url) || '/movil', self.location.origin);
   const tab = url.searchParams.get('asistente');
   const anular = url.searchParams.get('anular');   // solicitud de anulación de factura (anulaciones.sql)
-  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((ws) => {
+  // En iPhone el mensaje a la app que está en segundo plano se pierde: por eso la solicitud también
+  // se guarda aquí y movil.html la abre al volver a la pantalla (ver tomarAnulacionGuardada).
+  const guardar = anular
+    ? caches.open(PENDIENTE).then((c) => c.put('/__anular-pendiente', new Response(JSON.stringify({ id: anular, t: Date.now() })))).catch(() => {})
+    : Promise.resolve();
+  e.waitUntil(guardar.then(() => self.clients.matchAll({ type: 'window', includeUncontrolled: true })).then((ws) => {
     const w = ws.find((c) => new URL(c.url).pathname.startsWith('/movil'));
     if (w) {   // app abierta: abrir ahí el panel de Chloe o la factura a aprobar
       if (tab) w.postMessage({ tipo: 'abrir-asistente', tab });
       if (anular) w.postMessage({ tipo: 'abrir-anulacion', id: anular });
-      return w.focus();
+      return w.focus().catch(() => {});
     }
     return self.clients.openWindow(url.href);
   }));
