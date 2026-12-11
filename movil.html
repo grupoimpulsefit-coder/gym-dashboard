@@ -324,7 +324,7 @@ async function boot(){
   }
   document.getElementById('login').hidden=false;
 }
-function enterApp(){ document.getElementById('login').hidden=true; document.getElementById('app').hidden=false; goSedes().then(()=>{ if(anularEn){ const id=anularEn; anularEn=null; abrirSolicitudAnulacion(id); } }); revisarClave(); }
+function enterApp(){ document.getElementById('login').hidden=true; document.getElementById('app').hidden=false; goSedes().then(()=>{ if(anularEn){ const id=anularEn; anularEn=null; tomarAnulacionGuardada(); abrirAnulacionUnaVez(id); } else revisarAnulacionGuardada(); }); revisarClave(); }
 // /movil?anular=<id> (notificación de una solicitud de anulación): se abre al entrar
 let anularEn=null;
 try{ const qs=new URLSearchParams(location.search); anularEn=qs.get('anular'); if(anularEn){ qs.delete('anular'); history.replaceState(null,'',location.pathname+(qs.toString()?'?'+qs:'')+location.hash); } }catch(_){}
@@ -384,7 +384,10 @@ function pendientesDe(s){ const c=ultimoTurno(s); return alertasDe(c,prevDe(s,c)
 // ── Live (solo hoy, solo con la app visible) ──
 function startPoll(){ stopPoll(); if(selDate!==todayStr()) return; pollTimer=setInterval(async()=>{ if(document.visibilityState!=='visible') return; try{ if(view==='sedes'){await loadDia();renderSedes(false);} else if(view==='hub'){await loadDia();renderHub(false);} else if(view==='mod'&&curMod==='caja'){await loadDia();renderCaja(false);} }catch(_){} },20000); }
 function stopPoll(){ if(pollTimer){clearInterval(pollTimer);pollTimer=null;} }
-document.addEventListener('visibilitychange',()=>{ if(document.visibilityState!=='visible'||!auth) return;
+document.addEventListener('visibilitychange',async()=>{ if(document.visibilityState!=='visible'||!auth) return;
+  // Se tocó la notificación de una anulación con la app en segundo plano: abrir esa solicitud en vez de refrescar.
+  // iPhone a veces trae la app al frente antes de que sw.js guarde la solicitud: se revisa otra vez al rato.
+  if(await revisarAnulacionGuardada()) return; setTimeout(revisarAnulacionGuardada,1500);
   // No refrescar si hay trabajo en curso: un arqueo a medio contar o una hoja de envío abierta se perderían.
   if(view==='mod'&&(curMod==='arqueo'||curMod==='arqueoVer')) return; const sh=document.getElementById('sheet'); if(sh&&!sh.hidden) return;
   if(view==='sedes') renderSedes(true); else if(view==='hub') renderHub(true); else if(view==='mod') renderMod(true); else if(view==='cierresTab') renderCierresTab(true); });
@@ -414,7 +417,8 @@ async function renderSedes(showLoading){
   document.getElementById('nav').innerHTML=`<div class="row"><span class="st">${esc(fechaLarga(selDate))}</span>${hoy?'<span class="pill ok live"><span class="dot"></span>En vivo</span>':'<span class="pill status">Histórico</span>'}</div><div class="lt">Sedes</div>${segFecha()}`;
   const v=document.getElementById('view');
   if(showLoading) v.innerHTML='<div class="cards"><div class="skel" style="margin:0;height:150px"></div><div class="skel" style="margin:0;height:150px"></div><div class="skel" style="margin:0;height:150px"></div><div class="skel" style="margin:0;height:150px"></div></div>';
-  try{ await loadDia(); }catch(e){ v.innerHTML=`<div class="empty">No se pudo cargar: ${esc(e.message)}</div>`; return; }
+  let pendAnul=[];
+  try{ [,pendAnul]=await Promise.all([loadDia(),loadAnulPend()]); }catch(e){ v.innerHTML=`<div class="empty">No se pudo cargar: ${esc(e.message)}</div>`; return; }
   const sedes=sedesVisibles();
   const cards=sedes.map(s=>{ const c=ultimoTurno(s); const di=difInfo(c); const np=pendientesDe(s).length;
     return `<button class="card" style="--c:${SEDE_COLOR[s]}" onclick="goHub('${esc(s)}',goSedes)">
@@ -425,7 +429,8 @@ async function renderSedes(showLoading){
     </button>`; }).join('');
   const totV=cierres.reduce((m,c)=>{ m[c.sede]=Math.max(m[c.sede]||0,Number(c.total_ventas)||0); return m; },{});
   const sumV=Object.values(totV).reduce((a,b)=>a+b,0);
-  v.innerHTML=`<div class="cards">${cards||'<div class="empty" style="grid-column:1/-1;margin:0">Sin sedes asignadas.</div>'}</div>
+  const anulHtml=pendAnul.length?`<div class="sect"><div class="hdr">Anulaciones por aprobar</div><div class="group">${pendAnul.map(a=>`<button class="cell" onclick="abrirAnulacionUnaVez('${Number(a.id)}')"><div class="main"><span class="t">#${a.numero} · ${esc(a.sede)}</span><span class="s">${esc(a.solicitante||'—')} · ${hora(a.created_at)} · ${esc(a.motivo||'')}</span></div><span class="v num">${fmt(a.total)}</span><svg class="chev" viewBox="0 0 8 14"><path d="M1 1l6 6-6 6"/></svg></button>`).join('')}</div></div>`:'';
+  v.innerHTML=`${anulHtml}<div class="cards">${cards||'<div class="empty" style="grid-column:1/-1;margin:0">Sin sedes asignadas.</div>'}</div>
     <div class="tiles"><div class="tile"><span class="l">Ventas del día</span><span class="n num"><small>₡</small>${Math.round(sumV).toLocaleString('es-CR')}</span></div><div class="tile"><span class="l">Turnos registrados</span><span class="n num">${cierres.filter(c=>sedes.includes(c.sede)).length}</span></div></div>
     <div class="sect"><div class="ftr" style="text-align:center">${hoy?'Tocá una sede para ver sus módulos. Se actualiza cada 20 s.':'Datos guardados de ese día.'}</div></div>`;
 }
@@ -1286,8 +1291,39 @@ async function abrirSolicitudAnulacion(id){
     selDate=s.fecha; detSede=s.sede;
     await goMod('minita',goSedes);
     if(fxRows.some(f=>f.id===s.factura_id)) verFactura(s.factura_id);
+    else if(view==='mod'&&curMod==='minita') toast(`No se encontró la factura #${s.numero} en la Minita de ${s.sede}.`);
     if(s.estado!=='pendiente') toast(`Esta solicitud ya fue resuelta (${s.estado}${s.resuelto_por?' por '+s.resuelto_por:''}).`);
   }catch(e){ toast('No se pudo abrir la solicitud: '+errTxt(e)); }
+}
+
+// La notificación guarda la solicitud en caché (sw.js), porque en iPhone el mensaje a la app en
+// segundo plano se pierde. Se lee y se borra: cada toque abre la solicitud una sola vez.
+async function tomarAnulacionGuardada(){
+  try{
+    if(!('caches' in window)) return null;
+    const c=await caches.open('impulse-pendiente'); const r=await c.match('/__anular-pendiente'); if(!r) return null;
+    const d=await r.json().catch(()=>null); await c.delete('/__anular-pendiente');
+    return d&&d.id&&Date.now()-(Number(d.t)||0)<864e5?String(d.id):null;   // ignora toques de hace más de un día
+  }catch(_){ return null; }
+}
+// La misma solicitud puede llegar por la URL, el mensaje del sw y la caché: abrirla una sola vez
+let anulAbierta={id:null,t:0};
+function abrirAnulacionUnaVez(id){ id=String(id); if(anulAbierta.id===id&&Date.now()-anulAbierta.t<15000) return; anulAbierta={id,t:Date.now()}; abrirSolicitudAnulacion(id); }
+// No sacar a la persona de un arqueo a medio contar ni de una hoja abierta (se perdería lo escrito)
+const hayTrabajoEnCurso=()=>{ const sh=document.getElementById('sheet'); return (view==='mod'&&(curMod==='arqueo'||curMod==='arqueoVer'))||!!(sh&&!sh.hidden); };
+async function revisarAnulacionGuardada(){
+  if(!auth||!me) return false;
+  const id=await tomarAnulacionGuardada(); if(!id) return false;
+  if(hayTrabajoEnCurso()){ toast('Hay una anulación por aprobar: termine lo que está haciendo y ábrala desde Sedes.'); return true; }
+  abrirAnulacionUnaVez(id); return true;
+}
+// Anulaciones por aprobar (admin y coordinador), en Sedes: se pueden aprobar aunque la notificación no abra nada.
+// Solo de ayer y hoy: las más viejas ya tienen el turno cerrado y no se pueden anular.
+async function loadAnulPend(){
+  if(!puedeAnular()) return [];
+  const desde=ymd(new Date(Date.now()-864e5));
+  try{ return (await supaFetch(`/anulaciones_caja?estado=eq.pendiente&fecha=gte.${desde}&order=created_at.desc&select=id,sede,fecha,numero,total,motivo,solicitante,created_at`))||[]; }
+  catch(_){ return []; }
 }
 
 // Proyecciones (solo admin): último snapshot de la sede
@@ -1707,7 +1743,7 @@ async function suGuardar(){
 // ── Service worker (solo la carcasa; nunca datos de Supabase) ──
 if('serviceWorker' in navigator){ window.addEventListener('load',()=>{ navigator.serviceWorker.register('/sw.js').catch(()=>{}); });
   // App ya abierta y se toca la notificación de una anulación (sw.js)
-  navigator.serviceWorker.addEventListener('message',e=>{ if(e.data?.tipo==='abrir-anulacion'&&me) abrirSolicitudAnulacion(e.data.id); }); }
+  navigator.serviceWorker.addEventListener('message',e=>{ if(e.data?.tipo==='abrir-anulacion'&&me){ tomarAnulacionGuardada(); abrirAnulacionUnaVez(e.data.id); } }); }
 boot();
 </script>
 </body>
