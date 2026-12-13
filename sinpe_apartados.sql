@@ -91,7 +91,7 @@ begin
   return jsonb_build_object('id', v_id, 'sede', p_sede, 'antes', v_antes, 'monto', v_monto, 'despues', v_desp);
 end;
 $$;
-revoke all on function public.apartar_sinpe(text, numeric, text) from public;
+revoke all on function public.apartar_sinpe(text, numeric, text) from public, anon;
 grant execute on function public.apartar_sinpe(text, numeric, text) to authenticated;
 
 -- ── Resolver un apartado: 'devolver' (vuelve al saldo) o 'aclarar' ─────────
@@ -144,5 +144,5 @@ begin
                             'antes', v_antes, 'despues', v_desp);
 end;
 $$;
-revoke all on function public.resolver_sinpe_apartado(uuid, text, text) from public;
+revoke all on function public.resolver_sinpe_apartado(uuid, text, text) from public, anon;
 grant execute on function public.resolver_sinpe_apartado(uuid, text, text) to authenticated;

@@ -75,7 +75,7 @@ begin
    where id = t.id;
   return jsonb_build_object('id', t.id, 'resumen', t.resumen, 'usuario', t.usuario, 'sede', t.sede);
 end; $$;
-revoke all on function asistente_agregar_detalle(bigint, text) from public;
+revoke all on function asistente_agregar_detalle(bigint, text) from public, anon;
 grant execute on function asistente_agregar_detalle(bigint, text) to authenticated;
 
 
@@ -113,8 +113,8 @@ returns void language sql security definer set search_path = public as $$
   delete from push_suscripciones where endpoint = p_endpoint and user_id = auth.uid();
 $$;
 
-revoke all on function guardar_push(text, text, text, text) from public;
-revoke all on function quitar_push(text) from public;
+revoke all on function guardar_push(text, text, text, text) from public, anon;
+revoke all on function quitar_push(text) from public, anon;
 grant execute on function guardar_push(text, text, text, text) to authenticated;
 grant execute on function quitar_push(text) to authenticated;
 

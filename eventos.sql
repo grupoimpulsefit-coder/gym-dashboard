@@ -86,7 +86,7 @@ begin
   return v_res;
 end;
 $$;
-revoke all on function buscar_cliente_pin(text) from public;
+revoke all on function buscar_cliente_pin(text) from public, anon;
 grant execute on function buscar_cliente_pin(text) to authenticated;
 
 -- ── Cobrar un evento (una persona por cobro) ──────────────────────────────
@@ -171,5 +171,5 @@ begin
   return jsonb_build_object('id', v_id, 'numero', v_num, 'total', v_precio, 'nombre', v_nombre);
 end;
 $$;
-revoke all on function vender_evento_caja(uuid, uuid, text, text, text, text, text, numeric, text) from public;
+revoke all on function vender_evento_caja(uuid, uuid, text, text, text, text, text, numeric, text) from public, anon;
 grant execute on function vender_evento_caja(uuid, uuid, text, text, text, text, text, numeric, text) to authenticated;

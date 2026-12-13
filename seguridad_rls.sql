@@ -25,9 +25,9 @@
 create or replace function public.mi_rol()
 returns text
 language sql stable security definer set search_path = public
-as $$ select role from public.user_roles where id = auth.uid() $$;
+as $$ select coalesce((select role from public.user_roles where id = auth.uid()), '') $$;
 
-revoke all on function public.mi_rol() from public;
+revoke all on function public.mi_rol() from public, anon;
 grant execute on function public.mi_rol() to authenticated;
 
 -- ── user_roles ──────────────────────────────────────────────────────────────

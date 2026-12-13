@@ -116,7 +116,7 @@ begin
   end loop;
 end;
 $$;
-revoke all on function public.sinpe_marcar_dias(uuid, text, numeric, jsonb, uuid) from public;
+revoke all on function public.sinpe_marcar_dias(uuid, text, numeric, jsonb, uuid) from public, anon;
 
 -- ── Aclarar el saldo de una sede ───────────────────────────────────────────
 -- p_tipo 'excedente': p_monto (0 < monto ≤ saldo) y p_nota.
@@ -225,7 +225,7 @@ begin
   return jsonb_build_object('sede', p_sede, 'cierre_fecha', v_c.fecha, 'antes', v_antes, 'monto', v_monto, 'despues', v_desp);
 end;
 $$;
-revoke all on function public.aclarar_sinpe(text, text, numeric, text, jsonb, text) from public;
+revoke all on function public.aclarar_sinpe(text, text, numeric, text, jsonb, text) from public, anon;
 grant execute on function public.aclarar_sinpe(text, text, numeric, text, jsonb, text) to authenticated;
 
 -- ── Aclaraciones hechas antes de este cambio: marcar sus días una sola vez ──
