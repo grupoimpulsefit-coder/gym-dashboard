@@ -94,7 +94,7 @@ begin
     'motivo', left(v_motivo, 300), 'solicitante', v_quien);
 end;
 $$;
-revoke all on function solicitar_anulacion_factura(uuid, text) from public;
+revoke all on function solicitar_anulacion_factura(uuid, text) from public, anon;
 grant execute on function solicitar_anulacion_factura(uuid, text) to authenticated;
 
 -- ── Aprobar (anula) o rechazar: Administración o el coordinador de la sede ──
@@ -144,7 +144,7 @@ begin
     'numero', v_s.numero, 'total', v_s.total, 'solicitado_por', v_s.solicitado_por);
 end;
 $$;
-revoke all on function resolver_anulacion_factura(bigint, boolean, text) from public;
+revoke all on function resolver_anulacion_factura(bigint, boolean, text) from public, anon;
 grant execute on function resolver_anulacion_factura(bigint, boolean, text) to authenticated;
 
 -- Comprobación: deberían aparecer la política y las dos funciones

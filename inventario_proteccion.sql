@@ -165,7 +165,7 @@ begin
 end;
 $$;
 
-revoke all on function aceptar_envio(uuid, jsonb, text) from public;
+revoke all on function aceptar_envio(uuid, jsonb, text) from public, anon;
 grant execute on function aceptar_envio(uuid, jsonb, text) to authenticated;
 
 -- Recepción ya no modifica envíos directamente (se podían inflar las cantidades

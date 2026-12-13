@@ -33,7 +33,7 @@ begin
 end;
 $$;
 
-revoke all on function set_user_sedes(uuid, text[]) from public;
+revoke all on function set_user_sedes(uuid, text[]) from public, anon;
 grant execute on function set_user_sedes(uuid, text[]) to authenticated;
 
 -- 3) POLICIES actualizadas: recepción / admin_sucursal pueden operar en su

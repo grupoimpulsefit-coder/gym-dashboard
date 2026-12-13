@@ -177,7 +177,7 @@ begin
   return jsonb_build_object('id', v_id, 'numero', v_num, 'total', v_total);
 end;
 $$;
-revoke all on function facturar_caja_v2(uuid, jsonb, jsonb, numeric) from public;
+revoke all on function facturar_caja_v2(uuid, jsonb, jsonb, numeric) from public, anon;
 grant execute on function facturar_caja_v2(uuid, jsonb, jsonb, numeric) to authenticated;
 
 -- Un solo método de pago (lo que usaba la página antes del pago dividido)
@@ -188,7 +188,7 @@ returns jsonb language sql security definer set search_path = public as $$
                           jsonb_build_array(jsonb_build_object('metodo', p_metodo, 'referencia', p_referencia)),
                           p_recibido)
 $$;
-revoke all on function facturar_caja(uuid, text, jsonb, numeric, text) from public;
+revoke all on function facturar_caja(uuid, text, jsonb, numeric, text) from public, anon;
 grant execute on function facturar_caja(uuid, text, jsonb, numeric, text) to authenticated;
 
 -- ── Anular: devuelve el stock. Solo coordinador o administradores, y solo
@@ -249,5 +249,5 @@ begin
   return jsonb_build_object('id', v_f.id, 'numero', v_f.numero);
 end;
 $$;
-revoke all on function anular_factura_caja(uuid, text) from public;
+revoke all on function anular_factura_caja(uuid, text) from public, anon;
 grant execute on function anular_factura_caja(uuid, text) to authenticated;

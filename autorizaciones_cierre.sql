@@ -91,7 +91,7 @@ begin
     'tipo', p_tipo, 'motivo', left(v_motivo, 300), 'informe_generado', p_generado, 'solicitante', v_quien);
 end;
 $$;
-revoke all on function solicitar_autorizacion_cierre(uuid, text, text, timestamptz) from public;
+revoke all on function solicitar_autorizacion_cierre(uuid, text, text, timestamptz) from public, anon;
 grant execute on function solicitar_autorizacion_cierre(uuid, text, text, timestamptz) to authenticated;
 
 -- ── Aprobar o rechazar: solo Administración ─────────────────────────────────
@@ -129,7 +129,7 @@ begin
     'turno_num', v_a.turno_num, 'tipo', v_a.tipo, 'solicitado_por', v_a.solicitado_por);
 end;
 $$;
-revoke all on function resolver_autorizacion_cierre(bigint, boolean, text) from public;
+revoke all on function resolver_autorizacion_cierre(bigint, boolean, text) from public, anon;
 grant execute on function resolver_autorizacion_cierre(bigint, boolean, text) to authenticated;
 
 -- Comprobación: deberían aparecer la política y las dos funciones

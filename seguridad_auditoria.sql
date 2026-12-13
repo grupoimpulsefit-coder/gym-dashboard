@@ -22,7 +22,7 @@ as $$
           select replace(translate(s, 'áéíóúÁÉÍÓÚ', 'aeiouAEIOU'), ' ', '_')
             from unnest(array[ur.sede] || coalesce(ur.sedes_extra, '{}')) s where s is not null))))
 $$;
-revoke all on function public.puede_foto_caja(text) from public;
+revoke all on function public.puede_foto_caja(text) from public, anon;
 grant execute on function public.puede_foto_caja(text) to authenticated;
 
 drop policy if exists cierres_fotos_rw     on storage.objects;

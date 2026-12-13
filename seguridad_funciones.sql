@@ -27,9 +27,38 @@
 --
 --  OJO: si algún otro .sql hace DROP FUNCTION + CREATE (no "create or
 --  replace"), los permisos vuelven al default; correr este archivo después.
+--  Lo mismo con funciones NUEVAS: Supabase les da EXECUTE a anon al crearlas.
+--  Cada .sql nuevo debe hacer "revoke ... from public, anon" (no solo public).
+--
+--  Revisión 2026-12-13: este archivo se había corrido, pero las funciones
+--  creadas después (apartar_sinpe, autorizaciones de cierre, etc.) quedaron
+--  abiertas a anon porque sus .sql solo quitaban el permiso a public. Y las
+--  validaciones "if mi_rol() not in (...)" NO frenaban a un visitante: sin
+--  sesión mi_rol() daba NULL, y "NULL not in (...)" no es verdadero, así que
+--  el raise exception no se disparaba. Por eso mi_rol() ahora devuelve ''
+--  cuando no hay fila en user_roles (en las reglas RLS se usa con "= any",
+--  donde '' y NULL dan lo mismo: no pasa).
 -- ══════════════════════════════════════════════════════════════════════════
 
+-- ── mi_rol(): '' en vez de NULL, para que "not in (...)" sí frene ───────────
+create or replace function public.mi_rol()
+returns text
+language sql stable security definer set search_path = public
+as $$ select coalesce((select role from public.user_roles where id = auth.uid()), '') $$;
+
 -- ── Funciones que usa la app con sesión: solo authenticated ─────────────────
+revoke execute on function public.apartar_sinpe(text, numeric, text) from anon, public;
+grant  execute on function public.apartar_sinpe(text, numeric, text) to authenticated;
+
+revoke execute on function public.resolver_sinpe_apartado(uuid, text, text) from anon, public;
+grant  execute on function public.resolver_sinpe_apartado(uuid, text, text) to authenticated;
+
+revoke execute on function public.solicitar_autorizacion_cierre(uuid, text, text, timestamptz) from anon, public;
+grant  execute on function public.solicitar_autorizacion_cierre(uuid, text, text, timestamptz) to authenticated;
+
+revoke execute on function public.resolver_autorizacion_cierre(bigint, boolean, text) from anon, public;
+grant  execute on function public.resolver_autorizacion_cierre(bigint, boolean, text) to authenticated;
+
 revoke execute on function public.aceptar_envio(uuid, jsonb, text) from anon, public;
 grant  execute on function public.aceptar_envio(uuid, jsonb, text) to authenticated;
 
@@ -57,8 +86,8 @@ grant  execute on function public.resolver_anulacion_factura(bigint, boolean, te
 revoke execute on function public.buscar_cliente_pin(text) from anon, public;
 grant  execute on function public.buscar_cliente_pin(text) to authenticated;
 
-revoke execute on function public.vender_evento_caja(uuid, uuid, text, text, text, text, text, numeric, text) from anon, public;
-grant  execute on function public.vender_evento_caja(uuid, uuid, text, text, text, text, text, numeric, text) to authenticated;
+revoke execute on function public.vender_evento_caja(uuid, uuid, text, text, text, text, text, numeric, text, numeric) from anon, public;
+grant  execute on function public.vender_evento_caja(uuid, uuid, text, text, text, text, text, numeric, text, numeric) to authenticated;
 
 revoke execute on function public.facturar_caja(uuid, text, jsonb, numeric, text) from anon, public;
 grant  execute on function public.facturar_caja(uuid, text, jsonb, numeric, text) to authenticated;
@@ -103,8 +132,12 @@ grant  execute on function public.es_de_caja(text) to authenticated;
 revoke execute on function public.fin_es_dueno() from anon, public;
 grant  execute on function public.fin_es_dueno() to authenticated;
 
+revoke execute on function public.puede_foto_caja(text) from anon, public;
+grant  execute on function public.puede_foto_caja(text) to authenticated;
+
 -- Uso interno de otras funciones (no se llama por RPC desde ninguna página)
 revoke execute on function public.sinpe_marcar_dias(uuid, text, numeric, jsonb, uuid) from anon, authenticated, public;
+revoke execute on function public._ajustar_cierres_anulacion(uuid, text, text) from anon, authenticated, public;
 
 -- ── Funciones de trigger: nadie las llama por RPC ───────────────────────────
 revoke execute on function public.catalogo_ventas_guard()     from anon, authenticated, public;
@@ -121,6 +154,10 @@ revoke execute on function public.mediciones_slot_libre()     from anon, authent
 revoke execute on function public.metas_sedes_guard()         from anon, authenticated, public;
 revoke execute on function public.planes_natacion_guard()     from anon, authenticated, public;
 revoke execute on function public.rrhh_documentos_guard()     from anon, authenticated, public;
+revoke execute on function public.eventos_reserva_recalcular() from anon, authenticated, public;
+revoke execute on function public.nat_repo_pagos_guard()      from anon, authenticated, public;
+revoke execute on function public.nat_reposiciones_guard()    from anon, authenticated, public;
+revoke execute on function public.vac_no_autoaprobar()        from anon, authenticated, public;
 
 -- ── Públicas a propósito (factura.html, sin sesión) ─────────────────────────
 -- Se re-afirman para que quede claro que NO es un olvido.

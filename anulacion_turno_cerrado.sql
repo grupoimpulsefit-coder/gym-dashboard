@@ -141,7 +141,7 @@ begin
   return v_n;
 end;
 $$;
-revoke all on function _ajustar_cierres_anulacion(uuid, text, text) from public;
+revoke all on function _ajustar_cierres_anulacion(uuid, text, text) from public, anon;
 revoke all on function _ajustar_cierres_anulacion(uuid, text, text) from authenticated;
 
 create or replace function anular_factura_caja(p_factura uuid, p_motivo text)
@@ -210,5 +210,5 @@ begin
   return jsonb_build_object('id', v_f.id, 'numero', v_f.numero, 'turno_cerrado', v_cerrado, 'cierres_ajustados', v_ajustados);
 end;
 $$;
-revoke all on function anular_factura_caja(uuid, text) from public;
+revoke all on function anular_factura_caja(uuid, text) from public, anon;
 grant execute on function anular_factura_caja(uuid, text) to authenticated;

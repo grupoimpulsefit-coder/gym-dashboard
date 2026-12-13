@@ -67,7 +67,7 @@ begin
      order by i.producto;
 end;
 $$;
-revoke all on function public.inventario_caja(text) from public;
+revoke all on function public.inventario_caja(text) from public, anon;
 grant execute on function public.inventario_caja(text) to authenticated;
 
 -- ── Lo que tenía el sistema en cada conteo (aparte: recepción no lo lee) ───
@@ -129,7 +129,7 @@ begin
                             'sistema', case when public.ve_stock(v_c.sede) then v_sis else null end);
 end;
 $$;
-revoke all on function public.registrar_conteo(uuid, text, jsonb) from public;
+revoke all on function public.registrar_conteo(uuid, text, jsonb) from public, anon;
 grant execute on function public.registrar_conteo(uuid, text, jsonb) to authenticated;
 
 -- ── Conteos ya guardados: pasar el "sistema" a la tabla aparte ─────────────
