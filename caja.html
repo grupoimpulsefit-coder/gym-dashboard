@@ -538,7 +538,10 @@ table.hist tbody tr:hover td { background:var(--fill); }
   </div>
 
   <div id="histWrap" hidden>
-  <h3 style="margin:22px 0 10px;font-size:13px;font-weight:600;color:var(--sec);text-transform:uppercase;letter-spacing:.04em;">📋 Cierres recientes</h3>
+  <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:22px 0 10px;">
+    <h3 style="margin:0;font-size:13px;font-weight:600;color:var(--sec);text-transform:uppercase;letter-spacing:.04em;">📋 Cierres recientes</h3>
+    <label style="margin-left:auto;font-size:13px;color:var(--sec);" title="Sin fecha se muestran los últimos 30 cierres">Ver desde: <input type="date" id="histDesde" onchange="loadCierres()"></label>
+  </div>
   <div class="tbl-wrap"><table class="hist">
     <thead><tr><th>Fecha</th><th>Turno</th><th>Abrió</th><th>Cerró</th><th class="num">Caja inicial</th><th class="num">Efectivo</th><th class="num">Total ventas</th><th class="num">Minita</th><th class="num">Diferencia</th><th>Estado</th><th></th></tr></thead>
     <tbody id="histBody"></tbody>
@@ -2505,7 +2508,10 @@ async function cerrarTurno(estado){
 let _cierresSeq=0;
 async function loadCierres(){
   const seq=++_cierresSeq, sede=currentSede;
-  let rows; try{ rows=(await supaFetch(`/cierres_caja?sede=eq.${encodeURIComponent(sede)}&order=fecha.desc,created_at.desc&limit=30&select=*`))||[]; }
+  // Por defecto los últimos 30; con "Ver desde" se traen todos desde esa fecha (para consultar cierres viejos).
+  const desde=(document.getElementById('histDesde')||{}).value;
+  const rango=desde?`&fecha=gte.${desde}&limit=1000`:'&limit=30';
+  let rows; try{ rows=(await supaFetch(`/cierres_caja?sede=eq.${encodeURIComponent(sede)}&order=fecha.desc,created_at.desc${rango}&select=*`))||[]; }
   catch(_){ rows=[]; }
   if(seq!==_cierresSeq||sede!==currentSede) return;   // ya se pidió otra sede (o una recarga más nueva)
   cierres=rows;
